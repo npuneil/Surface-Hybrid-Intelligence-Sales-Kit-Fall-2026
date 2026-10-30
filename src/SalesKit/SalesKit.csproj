@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.22621.0</TargetPlatformMinVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-arm64</RuntimeIdentifier>
+    <Platforms>ARM64;x64</Platforms>
+    <PlatformTarget Condition="'$(RuntimeIdentifier)' == 'win-arm64'">ARM64</PlatformTarget>
+    <PlatformTarget Condition="'$(RuntimeIdentifier)' == 'win-x64'">x64</PlatformTarget>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableCoreMrtTooling>true</EnableCoreMrtTooling>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>SurfaceSalesKit</AssemblyName>
+    <RootNamespace>SalesKit</RootNamespace>
+    <Product>Surface Hybrid Intelligence Sales Kit</Product>
+    <AssemblyTitle>Surface Hybrid Intelligence Sales Kit</AssemblyTitle>
+    <Company>Microsoft Surface</Company>
+    <Version>1.0.0</Version>
+    <!-- Foundry Local resolves a newer patch of one dependency than it asks for. -->
+    <NoWarn>$(NoWarn);NU1603</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('Assets\AppIcon.ico')">
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="Assets\**" />
+    <Content Remove="Assets\**" />
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
+    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="2.1.0" />
+  </ItemGroup>
+  <!-- Unpackaged publish leaves out the app's own resource index and compiled XAML, and without them App.xaml fails at startup. -->
+  <Target Name="KitPublishXamlResources" AfterTargets="Publish">
+    <ItemGroup>
+      <KitXamlResource Include="$(OutDir)$(TargetName).pri" />
+      <KitXamlResource Include="$(OutDir)**\*.xbf" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(OutDir)$(TargetName).pri')" Text="$(TargetName).pri was not generated in $(OutDir)." />
+    <Copy SourceFiles="@(KitXamlResource)" DestinationFiles="@(KitXamlResource->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

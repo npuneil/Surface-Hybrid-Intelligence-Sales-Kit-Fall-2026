@@ -1,0 +1,309 @@
+namespace SalesKit;
+
+/// <summary>Command-line modes for rehearsal and testing. Each writes a JSON report with --report and sets the exit code.</summary>
+internal static class Headless
+{
+    internal static async Task<int> RunAsync(AppOptions options)
+    {
+        try
+        {
+            if (options.Simulate is not null && SimulatedDevices.Find(options.Simulate) is null)
+            {
+                Console.Error.WriteLine($"Unknown --simulate profile '{options.Simulate}'. Use --list-profiles.");
+                return 2;
+            }
+            if (options.ListProfiles) return ListProfiles(options);
+            if (options.SelfTest) return SelfTest(options);
+            if (options.LiveTest) return await LiveTestAsync(options);
+            return Probe(options);
+        }
+        catch (Exception exception)
+        {
+            AppPaths.LogError("Headless", exception);
+            Console.Error.WriteLine(exception);
+            return 1;
+        }
+    }
+
+    private static void Write(AppOptions options, JsonObject report)
+    {
+        report["app"] = AppIdentity.Title;
+        report["version"] = typeof(Headless).Assembly.GetName().Version?.ToString(3);
+        report["at"] = DateTimeOffset.Now.ToString("o");
+        if (options.ReportPath is null) return;
+        AppPaths.WriteJsonAtomic(Path.GetFullPath(options.ReportPath), report);
+        Console.WriteLine($"Report: {Path.GetFullPath(options.ReportPath)}");
+    }
+
+    private static int ListProfiles(AppOptions options)
+    {
+        var list = new JsonArray();
+        foreach (var sample in SimulatedDevices.All)
+        {
+            var a = Tiers.Assess(sample.Hardware);
+            Console.WriteLine($"{sample.Id,-16} {sample.Title}  ->  {a.Class}");
+            list.Add(new JsonObject { ["id"] = sample.Id, ["title"] = sample.Title, ["class"] = a.Class });
+        }
+        Write(options, new JsonObject { ["mode"] = "list-profiles", ["profiles"] = list });
+        return 0;
+    }
+
+    private static int Probe(AppOptions options)
+    {
+        var hw = Program.Hardware(options);
+        var a = Tiers.Assess(hw);
+        Console.WriteLine(Describe(a));
+        Write(options, new JsonObject { ["mode"] = "probe", ["assessment"] = a.Describe() });
+        return 0;
+    }
+
+    internal static string Describe(Assessment a)
+    {
+        var hw = a.Hardware;
+        var text = new StringBuilder();
+        text.AppendLine($"{hw.DeviceLabel}{(hw.IsSimulated ? " (simulated)" : "")}: {a.Class}");
+        text.AppendLine($"  CPU     {hw.ShortCpu} ({hw.Architecture})");
+        text.AppendLine($"  GPU     {hw.GpuLabel}");
+        text.AppendLine($"  NPU     {hw.NpuLabel}");
+        text.AppendLine($"  Memory  {hw.MemoryLabel}{(hw.VisibleGb > 0 && Math.Abs(hw.VisibleGb - hw.InstalledGb) > 1 ? $" installed, {Math.Round(hw.VisibleGb):0} GB visible to Windows" : "")}");
+        foreach (var t in a.Tiers)
+            text.AppendLine($"  [{(t.Available ? t.Partial ? "partly" : "ready" : "greyed"),-6}] {t.Name}: {t.Status}");
+        return text.ToString().TrimEnd();
+    }
+
+    // ---------------------------------------------------------------- self-test
+
+    private sealed class Checks
+    {
+        internal readonly JsonArray Items = [];
+        internal int Failed;
+
+        internal void Add(string group, string name, bool ok, string detail = "")
+        {
+            if (!ok) Failed++;
+            Items.Add(new JsonObject { ["group"] = group, ["name"] = name, ["ok"] = ok, ["detail"] = detail });
+            if (!ok) Console.WriteLine($"FAIL {group}: {name} {detail}");
+        }
+    }
+
+    internal static (int Failed, JsonArray Items) RunSelfChecks()
+    {
+        var checks = new Checks();
+
+        // Tiers: every sample device lands in the expected class with the expected demos open or greyed.
+        foreach (var sample in SimulatedDevices.All)
+        {
+            var a = Tiers.Assess(sample.Hardware);
+            checks.Add("tiers", $"{sample.Id} class", a.Class == sample.ExpectedClass, $"got '{a.Class}', expected '{sample.ExpectedClass}'");
+            checks.Add("tiers", $"{sample.Id} every surface", a.TierOf(TierId.Everyday).Available == sample.Everyday);
+            checks.Add("tiers", $"{sample.Id} npu", a.TierOf(TierId.CopilotPlus).Available == sample.Npu);
+            checks.Add("tiers", $"{sample.Id} builder", a.TierOf(TierId.Builder).Available == sample.Builder);
+            checks.Add("tiers", $"{sample.Id} router always open", a.Demo(DemoId.Router).Available);
+            foreach (var d in a.Demos.Where(d => !d.Available))
+                checks.Add("tiers", $"{sample.Id} {d.Id} greyed with a reason", d.Reason.Length > 10, d.Reason);
+            checks.Add("tiers", $"{sample.Id} roles match open demos",
+                a.Roles.All(r => a.Demos.Any(d => d.Available && d.Role == r)) && (sample.Builder == a.Roles.Contains("code")));
+        }
+        var ultra = Tiers.Assess(SimulatedDevices.Find("laptop-ultra")!.Hardware);
+        checks.Add("claims", "Ultra is presented as a Builder PC", ultra.Class == Tiers.ClassBuilder && !ultra.ClassLine.Contains("Copilot+", StringComparison.Ordinal));
+        checks.Add("claims", "Ultra code generation open, NPU demo greyed", ultra.Demo(DemoId.Code).Available && !ultra.Demo(DemoId.Npu).Available);
+        var pro = Tiers.Assess(SimulatedDevices.Find("pro-snapdragon")!.Hardware);
+        checks.Add("claims", "Snapdragon Pro: code generation greyed toward the Ultra",
+            !pro.Demo(DemoId.Code).Available && pro.Demo(DemoId.Code).Reason.Contains("Laptop Ultra", StringComparison.Ordinal));
+
+        // The x64 kit on an Arm64 Surface keeps the device class but steers GPU and NPU demos to the Arm64 kit.
+        foreach (string id in new[] { "laptop-ultra", "pro-snapdragon" })
+        {
+            var emulated = Tiers.Assess(SimulatedDevices.Find(id)!.Hardware with { Architecture = "arm64 (app runs as x64 under emulation)" });
+            var native = Tiers.Assess(SimulatedDevices.Find(id)!.Hardware);
+            checks.Add("tiers", $"{id} under emulation keeps its class", emulated.Class == native.Class, emulated.Class);
+            checks.Add("tiers", $"{id} under emulation: GPU and NPU demos point to the Arm64 kit",
+                emulated.Demos.Where(d => d.Id is DemoId.Code or DemoId.Npu && native.Demo(d.Id).Available)
+                    .All(d => !d.Available && d.Reason.Contains("Arm64 kit", StringComparison.Ordinal))
+                && emulated.Demo(DemoId.Recap).Available && emulated.ClassLine.Contains("Arm64 kit", StringComparison.Ordinal));
+        }
+
+        // The PC the test runs on must assess without errors.
+        try
+        {
+            var real = Tiers.Assess(HardwareProbe.Probe());
+            checks.Add("tiers", "this PC assesses", real.Tiers.Count == 3, real.Class);
+        }
+        catch (Exception exception) { checks.Add("tiers", "this PC assesses", false, exception.Message); }
+
+        // Demos: every demo has content and a check.
+        foreach (DemoId id in Enum.GetValues<DemoId>())
+        {
+            var spec = Demos.All.FirstOrDefault(d => d.Id == id);
+            checks.Add("demos", $"{id} defined", spec is not null);
+            if (spec is null) continue;
+            checks.Add("demos", $"{id} has presets and talk track", spec.Presets.Length > 0 && spec.Say.Length > 40 && spec.OneLiner.Length > 20);
+            checks.Add("demos", $"{id} token budget", spec.MaxTokens is > 0 and <= 600);
+            if (id != DemoId.Router)
+                checks.Add("demos", $"{id} has an answer check", spec.MustContain.Length > 0 && spec.Presets.All(p => p.Text.Length > 20));
+            if (id is DemoId.Recap or DemoId.Npu)
+                checks.Add("demos", $"{id} preset holds the checked facts",
+                    spec.MustContain.All(m => spec.Presets[0].Text.Contains(m, StringComparison.Ordinal)));
+        }
+
+        // Router: each preset lands where the talk track says, and nothing personal survives redaction.
+        var expected = new Dictionary<string, Route>
+        {
+            ["Everyday"] = Route.Local, ["Private"] = Route.Local, ["Needs the web"] = Route.Cloud, ["Big job"] = Route.Cloud, ["Private + big"] = Route.Hybrid,
+        };
+        foreach (var preset in Demos.Get(DemoId.Router).Presets)
+        {
+            var decision = Router.Decide(preset.Text);
+            bool known = expected.TryGetValue(preset.Title, out var want);
+            checks.Add("router", $"'{preset.Title}' routes", known && decision.Route == want, $"got {decision.Route}");
+            checks.Add("router", $"'{preset.Title}' explains why", decision.Reasons.Count > 0);
+        }
+        var hybrid = Router.Decide(Demos.Get(DemoId.Router).Presets.First(p => p.Title == "Private + big").Text);
+        foreach (string secret in new[] { "Jane", "Doe", "00451234", "425-555-0142" })
+            checks.Add("router", $"redacts '{secret}'", !hybrid.CloudPayload.Contains(secret, StringComparison.Ordinal), hybrid.CloudPayload);
+        var extra = new (string Text, Route Want)[]
+        {
+            ("Draft a thank-you note to the team.", Route.Local),
+            ("Email jane.doe@contoso.com the payroll summary, card 4111 1111 1111 1111.", Route.Local),
+            ("What is the weather in Seattle today?", Route.Cloud),
+            ("Summarize my inbox from this week.", Route.Cloud),
+            ("Review patient records for unreleased trial results across all 40 sites.", Route.Hybrid),
+        };
+        foreach (var (text, want) in extra)
+        {
+            var d = Router.Decide(text);
+            checks.Add("router", $"routes: {text}", d.Route == want, $"got {d.Route}");
+        }
+        var redacted = Router.Redact("Email jane.doe@contoso.com, card 4111 1111 1111 1111, SSN 123-45-6789, call (425) 555-0100.").Text;
+        foreach (string secret in new[] { "jane.doe", "4111", "123-45", "555-0100" })
+            checks.Add("router", $"redaction removes {secret}", !redacted.Contains(secret, StringComparison.Ordinal), redacted);
+        checks.Add("router", "plain words are not redacted", Router.Redact("Check the patient records and member states.").Count == 0);
+
+        // Claims: no banned phrases, every citation resolves, every source is used, the tagline is present.
+        foreach (var (where, text) in Pitch.AllText())
+            foreach (string banned in Pitch.Banned)
+                if (text.Contains(banned, StringComparison.OrdinalIgnoreCase))
+                    checks.Add("claims", $"no '{banned}'", false, where);
+        checks.Add("claims", "banned phrase scan ran", Pitch.AllText().Count() > 40);
+        var cited = new HashSet<string>();
+        foreach (var (where, ids) in Pitch.Citations())
+            foreach (string id in ids)
+            {
+                cited.Add(id);
+                if (Pitch.Find(id) is null) checks.Add("sources", $"{where} cites {id}", false, "unknown source id");
+            }
+        foreach (var source in Pitch.Sources)
+        {
+            checks.Add("sources", $"{source.Id} has an https link and support text",
+                source.Url.StartsWith("https://", StringComparison.Ordinal) && source.Supports.Length > 20 && source.Title.Length > 5);
+            checks.Add("sources", $"{source.Id} is cited", cited.Contains(source.Id));
+        }
+        checks.Add("sources", "ids are unique", Pitch.Sources.Select(s => s.Id).Distinct().Count() == Pitch.Sources.Length);
+        checks.Add("claims", "Hybrid Intelligence tagline", Pitch.OneLiner.Contains(Pitch.Tagline, StringComparison.Ordinal) && AppIdentity.Title.Contains(Pitch.Tagline, StringComparison.Ordinal));
+        checks.Add("claims", "Copilot+ statements cite the 16 GB or 40 TOPS source",
+            Pitch.TierRows.Concat<object>(Pitch.Glossary).All(row => row switch
+            {
+                Pitch.TierRow t when t.Say.Contains("Copilot+", StringComparison.Ordinal) || t.Tier.Contains("Copilot+", StringComparison.Ordinal) => t.Sources.Intersect(["S5", "S6"]).Any(),
+                Pitch.Term g when g.Plain.Contains("Copilot+", StringComparison.Ordinal) || g.Word.Contains("Copilot+", StringComparison.Ordinal) => g.Sources.Intersect(["S5", "S6"]).Any(),
+                _ => true,
+            }));
+        checks.Add("claims", "talk track sizes", Pitch.Beats.Length == 3 && Pitch.TierRows.Length == 3 && Pitch.FleetSteps.Length >= 3
+            && Pitch.Glossary.Length >= 10 && Pitch.Objections.Length >= 5 && Pitch.DemoFlow.Length == 5);
+        return (checks.Failed, checks.Items);
+    }
+
+    private static int SelfTest(AppOptions options)
+    {
+        var (failed, items) = RunSelfChecks();
+        Console.WriteLine($"Self-test: {items.Count - failed}/{items.Count} checks passed.");
+        Write(options, new JsonObject { ["mode"] = "self-test", ["passed"] = items.Count - failed, ["failed"] = failed, ["checks"] = items });
+        return failed == 0 ? 0 : 3;
+    }
+
+    // ---------------------------------------------------------------- live test
+
+    /// <summary>Loads the models this PC's open demos need and runs each open demo's built-in preset, checking the answers.</summary>
+    private static async Task<int> LiveTestAsync(AppOptions options)
+    {
+        if (options.Simulate is not null)
+        {
+            Console.Error.WriteLine("--live-test runs on the real PC; it cannot be combined with --simulate.");
+            return 2;
+        }
+        using var awake = new KeepAwake();
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(options.AllowDownload ? 90 : 20));
+        var a = Tiers.Assess(HardwareProbe.Probe());
+        Console.WriteLine(Describe(a));
+        var report = new JsonObject { ["mode"] = "live-test", ["assessment"] = a.Describe() };
+        var runs = new JsonArray();
+        var plans = new JsonArray();
+        int failed = 0;
+        await using var engine = new KitEngine(a.Hardware);
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            await engine.InitAsync(options.AllowDownload, cts.Token);
+            report["initSeconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
+            foreach (string role in a.Roles)
+            {
+                var plan = await engine.PlanAsync(role, options.AllowDownload, cts.Token);
+                plans.Add(plan.Describe());
+                Console.WriteLine($"{RoleCatalog.Purpose(role)}: {plan.Summary}");
+                var (used, loaded) = await engine.LoadWithFallbackAsync(plan, options.AllowDownload, p => Console.WriteLine("  " + p), cts.Token);
+                if (used != plan) plans.Add(used.Describe());
+                if (loaded is null)
+                {
+                    failed++;
+                    Console.WriteLine($"FAIL {role}: {engine.Problem(role)}");
+                }
+                else Console.WriteLine($"  ready: {loaded.Short}, load {Format.Seconds(loaded.LoadSeconds)}, warm {Format.Seconds(loaded.WarmSeconds)}");
+            }
+            foreach (var spec in Demos.All)
+            {
+                var state = a.Demo(spec.Id);
+                if (!state.Available)
+                {
+                    runs.Add(new JsonObject { ["demo"] = spec.Id.ToString(), ["skipped"] = true, ["reason"] = state.Reason });
+                    Console.WriteLine($"SKIP {spec.Title}: {state.Reason}");
+                    continue;
+                }
+                var presets = spec.Id == DemoId.Router ? spec.Presets : spec.Presets.Take(1);
+                foreach (var preset in presets)
+                {
+                    if (engine.Role(DemoRunner.RoleFor(spec.Id)) is null && spec.Id != DemoId.Router) break;
+                    try
+                    {
+                        var run = await DemoRunner.RunAsync(engine, spec, preset.Text, true, null, cts.Token);
+                        var node = run.Describe();
+                        node["preset"] = preset.Title;
+                        runs.Add(node);
+                        if (!run.Ok) failed++;
+                        Console.WriteLine($"{(run.Ok ? "PASS" : "FAIL")} {spec.Title} / {preset.Title}: " +
+                            (run.Result is { } r ? r.Summary : run.Route is { } rt ? $"{rt.Label}. {run.Note}" : run.Note) +
+                            (run.Ok ? "" : " " + run.Note));
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        failed++;
+                        runs.Add(new JsonObject { ["demo"] = spec.Id.ToString(), ["preset"] = preset.Title, ["ok"] = false, ["error"] = exception.Message });
+                        Console.WriteLine($"FAIL {spec.Title} / {preset.Title}: {Format.FirstLine(exception.Message)}");
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || cts.IsCancellationRequested)
+        {
+            failed++;
+            report["error"] = exception.Message;
+            Console.WriteLine($"FAIL live test: {Format.FirstLine(exception.Message)}");
+        }
+        report["plans"] = plans;
+        report["runs"] = runs;
+        report["engine"] = engine.Describe();
+        report["failed"] = failed;
+        report["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
+        Write(options, report);
+        Console.WriteLine(failed == 0 ? $"Live test passed in {Format.Seconds(clock.Elapsed.TotalSeconds)}." : $"Live test: {failed} failure(s).");
+        return failed == 0 ? 0 : 4;
+    }
+}

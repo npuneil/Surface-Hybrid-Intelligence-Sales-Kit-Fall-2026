@@ -3,9 +3,9 @@
     Adds a Start menu shortcut (and with -Desktop, a desktop shortcut) for the Surface Hybrid Intelligence Sales Kit.
 
 .DESCRIPTION
-    Finds SurfaceSalesKit.exe next to this script (a published kit folder), else in the repo's dist folder for this
-    PC's processor, else in the repo's Release build. The shortcut carries the app's identity, so the running kit
-    groups under it on the taskbar.
+    Finds SurfaceSalesKit.exe next to this script (a published kit folder), else in the repo's Release build, else in
+    a silicon package in the repo's dist folder for this PC's processor. The shortcut carries the app's identity, so
+    the running kit groups under it on the taskbar.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File Install-Shortcut.ps1 -Desktop
@@ -28,9 +28,12 @@ function Find-KitExe {
     $rid = if ($arch -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
     $platform = if ($arch -eq 'ARM64') { 'ARM64' } else { 'x64' }
     $root = Split-Path $PSScriptRoot -Parent
-    foreach ($candidate in @(
-            (Join-Path $root "dist\SurfaceSalesKit-$rid\SurfaceSalesKit.exe"),
-            (Join-Path $root "src\SalesKit\bin\$platform\Release\net10.0-windows10.0.26100.0\$rid\SurfaceSalesKit.exe"))) {
+    # A developer build first, then a silicon package for this processor (dist\SurfaceSalesKit-<silicon>-<arch>).
+    $candidates = @(Join-Path $root "src\SalesKit\bin\$platform\Release\net10.0-windows10.0.26100.0\$rid\SurfaceSalesKit.exe")
+    $candidates += @(Get-ChildItem (Join-Path $root 'dist') -Directory -Filter "SurfaceSalesKit-*-$($rid.Substring(4))" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notlike 'SurfaceSalesKit-win-*' } |
+            ForEach-Object { Join-Path $_.FullName 'SurfaceSalesKit.exe' })
+    foreach ($candidate in $candidates) {
         if (Test-Path $candidate) { return $candidate }
     }
     throw 'SurfaceSalesKit.exe not found. Run tools\Build-Kit.ps1 first, or pass -Exe.'

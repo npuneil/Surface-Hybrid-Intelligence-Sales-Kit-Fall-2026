@@ -17,6 +17,7 @@ internal sealed partial class MainWindow
         internal TextBox? Output { get; set; }
         internal TextBlock? Metrics { get; set; }
         internal TextBlock? ModelLine { get; set; }
+        internal TextBlock? RunsOn { get; set; }
         internal Button? Run { get; set; }
         internal Button? Stop { get; set; }
         internal ProgressRing? Ring { get; set; }
@@ -34,21 +35,37 @@ internal sealed partial class MainWindow
 
     private FrameworkElement BuildDemosPage()
     {
-        var chips = new AdaptiveGrid(240, 4).With(Demos.All.Select(DemoChip).ToArray());
-        SelectDemo(_assessment.Demo(DemoId.Recap).Available ? DemoId.Recap : DemoId.Router);
+        var chips = new AdaptiveGrid(240, 4).With(_assessment.Ordered.Select(d => DemoChip(Demos.Get(d.Id))).ToArray());
+        SelectDemo(_assessment.Ordered.First(d => d.Available).Id);
         return Page(Stack(20,
             Stack(4, H2("Live demos"),
-                Body("Each demo runs on this Surface and is measured live. Demos this Surface can't run are greyed out, with the Surface that runs them.")),
+                Body("Each demo runs on this Surface and is measured live. Demos this Surface can't run are greyed out, with the Surface that runs them." +
+                    (_assessment.NpuFirst ? " This Surface leads with its NPU, so the NPU demo comes first." : ""))),
             chips,
             _demoHost));
     }
 
-    private static string ShortReason(DemoState state) => state.Tier switch
+    private static string ShortReason(DemoState state) => true switch
     {
-        TierId.Builder => "Runs on Surface Laptop Ultra.",
-        TierId.CopilotPlus => "Runs on a Copilot+ PC with Snapdragon X or Intel Core Ultra.",
+        _ when NeedsArm64Kit(state.Reason) => "This Surface runs it with the Arm64 kit.",
+        _ when state.Tier == TierId.Builder => "Runs on Surface Laptop Ultra.",
+        _ when state.Tier == TierId.CopilotPlus => "Runs on a Copilot+ PC with Snapdragon X or Intel Core Ultra.",
         _ => "Needs 8 GB of memory or more.",
     };
+
+    /// <summary>Where the demo's model runs: the loaded model, else the live plan, else the plan worked out from the device catalog.</summary>
+    private string RunsOnText(DemoView view)
+    {
+        var spec = view.Spec;
+        if (!view.State.Available) return spec.WhereItRuns;
+        string role = DemoRunner.RoleFor(spec.Id);
+        string? where = _engine?.Role(role) is { } model ? $"{model.Label} on the {LoadedModel.DeviceWord(model.Device)}"
+            : _engine?.PlanFor(role) is { Ok: true } plan ? $"{plan.Label} on the {LoadedModel.DeviceWord(plan.Device)}"
+            : view.State.Expected is { } expected ? $"{expected.Title} on the {expected.Device}"
+            : null;
+        if (spec.Id == DemoId.Router) return where is null ? spec.WhereItRuns : $"Policy instantly; local answers: {where}";
+        return where ?? spec.WhereItRuns;
+    }
 
     private FrameworkElement DemoChip(DemoSpec spec)
     {
@@ -102,9 +119,11 @@ internal sealed partial class MainWindow
         var state = _assessment.Demo(spec.Id);
         var tier = _assessment.TierOf(state.Tier);
         var view = new DemoView { Spec = spec, State = state };
+        var runsOn = Pill("Runs on: " + RunsOnText(view), GreyTint, GreyInk);
+        view.RunsOn = (TextBlock)runsOn.Child;
         var head = Stack(8,
             Row(12, Glyph(spec.Glyph, 26), Id(H2(spec.Title), "demo-title")),
-            Row(8, Pill(tier.Name, AccentTint, AccentDeep), Pill("Runs on: " + spec.WhereItRuns, GreyTint, GreyInk)),
+            Row(8, Pill(tier.Name, AccentTint, AccentDeep), Id(runsOn, "demo-runs-on")),
             Body(spec.OneLiner, Ink));
         var say = CardBorder(Lead(12, Glyph("\uE8F2", 18),
             Stack(4, Text("Say this", 13, AccentDeep, FontWeights.SemiBold), Body(spec.Say, Ink))), 16, AccentTint, AccentTint);
@@ -175,6 +194,7 @@ internal sealed partial class MainWindow
     {
         foreach (var view in _demoViews.Values)
         {
+            if (view.RunsOn is not null) view.RunsOn.Text = "Runs on: " + RunsOnText(view);
             if (view.Run is null || view.Stop is null || view.Ring is null || view.ModelLine is null) continue;
             string role = DemoRunner.RoleFor(view.Spec.Id);
             var model = _engine?.Role(role);
@@ -187,7 +207,9 @@ internal sealed partial class MainWindow
             {
                 _ when router && model is not null => $"The policy needs no model. Local answers: {model.Short}.",
                 _ when router => "The policy needs no model. Local answers use the everyday model once it's loaded.",
-                _ when _sample is not null => "Simulated device: live demos run only on a real Surface.",
+                _ when _sample is not null => view.State.Expected is { } expected
+                    ? $"Simulated device: a real one runs this with {expected.Summary}. Live demos run only on a real Surface."
+                    : "Simulated device: live demos run only on a real Surface.",
                 _ when model is not null => $"Model: {model.Short}. Ready.",
                 _ when _roles.TryGetValue(role, out var status) => status.Text,
                 _ => "Waiting for local AI.",

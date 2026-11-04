@@ -1,16 +1,20 @@
 using System.IO.Compression;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
-namespace SalesKit.Ai;
+namespace SurfaceDeviceKit.FoundryLocal;
 
-internal sealed record CudaSupplementStatus(string State, string Detail, string? Path = null);
+public sealed record CudaSupplementStatus(string State, string Detail, string? Path = null);
 
 /// <summary>
 /// The Foundry Local CUDA provider bundle for Windows ARM64 ships cuDNN 9 without its tensor-IR and convolution engine
 /// libraries, and some chat models (Phi-4-mini) build their attention through cuDNN. This preloads NVIDIA's own
-/// redistributable cuDNN 9.26 + NVRTC 13.4 (pinned by version and SHA-256, downloaded from PyPI only on Get ready) before
-/// Foundry Local loads the provider. Reuses a copy another Surface demo app already prepared. Port of the CES 2027 station.
+/// redistributable cuDNN 9.26 + NVRTC 13.4 (pinned by version and SHA-256, downloaded from PyPI only when the user asks)
+/// before Foundry Local loads the provider. A copy another Surface demo app already prepared is reused.
+/// Ported from the Surface Sales Kit, which ported it from the CES 2027 station.
 /// </summary>
 internal static class CudaSupplement
 {
@@ -36,8 +40,8 @@ internal static class CudaSupplement
     private static readonly List<IntPtr> Handles = [];
     private static string? _preloaded;
 
-    internal static bool Applies(HardwareInfo hardware) =>
-        hardware.HasNvidiaGpu && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+    internal static bool Applies(DeviceProfile device) =>
+        device.Gpus.Any(g => g.Vendor == "nvidia") && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 
     internal static string RuntimeDirectory(string appData) => Path.Combine(appData, "gpu-media-runtime", Tag);
 
@@ -72,7 +76,7 @@ internal static class CudaSupplement
             string? existing = otherAppData.Select(RuntimeDirectory).FirstOrDefault(IsInstalled);
             if (existing is not null) target = existing;
             else if (!allowDownload)
-                return new("missing", "NVIDIA GPU libraries are not on this PC yet. Select Get ready to download NVIDIA cuDNN 9.26 and NVRTC 13.4 (about 210 MB).");
+                return new("missing", "NVIDIA GPU libraries are not on this PC yet. Allow downloads to fetch NVIDIA cuDNN 9.26 and NVRTC 13.4 (about 210 MB).");
             else await InstallAsync(target, progress, ct);
         }
         Preload(target);
@@ -82,10 +86,11 @@ internal static class CudaSupplement
     private static void Preload(string target)
     {
         string bin = Path.Combine(target, "bin");
-        Native.AddDllDirectory(bin);
+        NativeMethods.AddDllDirectory(bin);
         foreach (string name in PreloadOrder)
         {
-            IntPtr handle = Native.LoadLibraryExW(Path.Combine(bin, name), IntPtr.Zero, Native.LoadLibrarySearchDllLoadDir | Native.LoadLibrarySearchDefaultDirs);
+            IntPtr handle = NativeMethods.LoadLibraryExW(Path.Combine(bin, name), IntPtr.Zero,
+                NativeMethods.LoadLibrarySearchDllLoadDir | NativeMethods.LoadLibrarySearchDefaultDirs);
             if (handle == IntPtr.Zero)
                 throw new InvalidOperationException($"Could not load {name} from the NVIDIA GPU libraries (Win32 error {Marshal.GetLastWin32Error()}).");
             Handles.Add(handle);
@@ -102,7 +107,7 @@ internal static class CudaSupplement
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("SurfaceSalesKit/1.0 (+https://pypi.org)");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("SurfaceDeviceKit/1.0 (+https://pypi.org)");
             foreach (var wheel in Arm64Wheels)
             {
                 progress?.Invoke($"Looking up {wheel.Name}=={wheel.Version} on PyPI...");

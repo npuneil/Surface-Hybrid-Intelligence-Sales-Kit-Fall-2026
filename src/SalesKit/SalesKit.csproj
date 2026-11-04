@@ -21,10 +21,16 @@
     <Product>Surface Hybrid Intelligence Sales Kit</Product>
     <AssemblyTitle>Surface Hybrid Intelligence Sales Kit</AssemblyTitle>
     <Company>Microsoft Surface</Company>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
+    <!-- The chip family this package is for: snapdragon, intel, nvidia or any. tools\Build-Kit.ps1 sets it per package,
+         and the app tells the presenter when it runs on a different family. Detection itself never depends on it. -->
+    <KitSilicon Condition="'$(KitSilicon)' == ''">any</KitSilicon>
     <!-- Foundry Local resolves a newer patch of one dependency than it asks for. -->
     <NoWarn>$(NoWarn);NU1603</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="KitSilicon" Value="$(KitSilicon)" />
+  </ItemGroup>
   <PropertyGroup Condition="Exists('Assets\AppIcon.ico')">
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
@@ -37,6 +43,11 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
     <PackageReference Include="Microsoft.AI.Foundry.Local" Version="2.1.0" />
+  </ItemGroup>
+  <!-- The shared Surface device kit (vendored from Surface-Hybrid-Intelligence-Studio\devicekit\dotnet): detection, lanes, model plans and the Foundry Local engine. -->
+  <ItemGroup>
+    <ProjectReference Include="..\SurfaceDeviceKit\SurfaceDeviceKit.csproj" />
+    <ProjectReference Include="..\SurfaceDeviceKit.FoundryLocal\SurfaceDeviceKit.FoundryLocal.csproj" />
   </ItemGroup>
   <!-- Unpackaged publish leaves out the app's own resource index and compiled XAML, and without them App.xaml fails at startup. -->
   <Target Name="KitPublishXamlResources" AfterTargets="Publish">

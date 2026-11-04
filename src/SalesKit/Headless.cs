@@ -1,3 +1,5 @@
+using Dk = SurfaceDeviceKit;
+
 namespace SalesKit;
 
 /// <summary>Command-line modes for rehearsal and testing. Each writes a JSON report with --report and sets the exit code.</summary>
@@ -29,11 +31,24 @@ internal static class Headless
     {
         report["app"] = AppIdentity.Title;
         report["version"] = typeof(Headless).Assembly.GetName().Version?.ToString(3);
+        report["package"] = KitPackage.Name;
         report["at"] = DateTimeOffset.Now.ToString("o");
         if (options.ReportPath is null) return;
         AppPaths.WriteJsonAtomic(Path.GetFullPath(options.ReportPath), report);
         Console.WriteLine($"Report: {Path.GetFullPath(options.ReportPath)}");
     }
+
+    /// <summary>Y ready, P partly, N greyed, for the Every Surface, Copilot+ and Builder tiers.</summary>
+    internal static string Marks(Assessment a) =>
+        string.Concat(a.Tiers.OrderBy(t => t.Id).Select(t => t.Available ? t.Partial ? 'P' : 'Y' : 'N'));
+
+    private static JsonObject PackageInfo(HardwareInfo hw) => new()
+    {
+        ["name"] = KitPackage.Name,
+        ["silicon"] = KitPackage.Silicon,
+        ["recommended"] = KitPackage.Recommended(hw),
+        ["note"] = KitPackage.Mismatch(hw)?.Message,
+    };
 
     private static int ListProfiles(AppOptions options)
     {
@@ -41,8 +56,14 @@ internal static class Headless
         foreach (var sample in SimulatedDevices.All)
         {
             var a = Tiers.Assess(sample.Hardware);
-            Console.WriteLine($"{sample.Id,-16} {sample.Title}  ->  {a.Class}");
-            list.Add(new JsonObject { ["id"] = sample.Id, ["title"] = sample.Title, ["class"] = a.Class });
+            string marks = Marks(a);
+            Console.WriteLine($"{sample.Id,-31} {a.Class,-25} {marks}  {(sample.IsAlias ? "= " + sample.AliasOf : sample.Title)}");
+            list.Add(new JsonObject
+            {
+                ["id"] = sample.Id, ["title"] = sample.Title, ["class"] = a.Class, ["tiers"] = marks, ["alias"] = sample.AliasOf,
+                ["package"] = KitPackage.Recommended(sample.Hardware),
+                ["expected"] = new JsonObject(a.Expected.Select(e => new KeyValuePair<string, JsonNode?>(e.Key, e.Value?.Key))),
+            });
         }
         Write(options, new JsonObject { ["mode"] = "list-profiles", ["profiles"] = list });
         return 0;
@@ -53,7 +74,11 @@ internal static class Headless
         var hw = Program.Hardware(options);
         var a = Tiers.Assess(hw);
         Console.WriteLine(Describe(a));
-        Write(options, new JsonObject { ["mode"] = "probe", ["assessment"] = a.Describe() });
+        Write(options, new JsonObject
+        {
+            ["mode"] = "probe", ["assessment"] = a.Describe(), ["packageInfo"] = PackageInfo(hw),
+            ["deviceKit"] = JsonNode.Parse(Dk.DeviceJson.Serialize(hw.Report, false)),
+        });
         return 0;
     }
 
@@ -61,13 +86,22 @@ internal static class Headless
     {
         var hw = a.Hardware;
         var text = new StringBuilder();
-        text.AppendLine($"{hw.DeviceLabel}{(hw.IsSimulated ? " (simulated)" : "")}: {a.Class}");
+        text.AppendLine($"{hw.DeviceLabel}{(hw.IsSimulated ? $" (simulated: {hw.SimulatedAs})" : "")}: {a.Class}");
         text.AppendLine($"  CPU     {hw.ShortCpu} ({hw.Architecture})");
         text.AppendLine($"  GPU     {hw.GpuLabel}");
         text.AppendLine($"  NPU     {hw.NpuLabel}");
         text.AppendLine($"  Memory  {hw.MemoryLabel}{(hw.VisibleGb > 0 && Math.Abs(hw.VisibleGb - hw.InstalledGb) > 1 ? $" installed, {Math.Round(hw.VisibleGb):0} GB visible to Windows" : "")}");
+        foreach (var lane in hw.Profile.Lanes)
+            text.AppendLine($"  Lane    {lane.Id.ToUpperInvariant()}  " + (lane.Available
+                ? $"{HardwareInfo.Clean(lane.Device)}: up to {lane.BudgetGb:0.#} GB for models via {string.Join(" or ", lane.Eps.Select(RoleCatalog.EpLabel))}"
+                : $"not available. {lane.Note}"));
         foreach (var t in a.Tiers)
             text.AppendLine($"  [{(t.Available ? t.Partial ? "partly" : "ready" : "greyed"),-6}] {t.Name}: {t.Status}");
+        foreach (string role in RoleCatalog.PlanOrder)
+            if (a.Expected.GetValueOrDefault(role) is { } p)
+                text.AppendLine($"  Model   {RoleCatalog.Purpose(role)}: {p.Summary}, about {p.RequiredGb:0.#} GB loaded");
+        text.AppendLine($"  Order   {string.Join(", ", a.Ordered.Where(d => d.Available).Select(d => d.Id))}{(a.NpuFirst ? " (NPU first)" : "")}");
+        text.AppendLine($"  Package {(hw.IsSimulated ? "" : $"this copy is {KitPackage.Name}; ")}this Surface takes {KitPackage.Recommended(hw)}");
         return text.ToString().TrimEnd();
     }
 
@@ -86,48 +120,86 @@ internal static class Headless
         }
     }
 
+    /// <summary>The package a sample needs, from its family alone (independent of how KitPackage works it out).</summary>
+    private static string PackageFor(string id) => id switch
+    {
+        _ when id.StartsWith("snapdragon-", StringComparison.Ordinal) => "Snapdragon-arm64",
+        _ when id.StartsWith("nvidia-n1x-", StringComparison.Ordinal) => "NVIDIA-arm64",
+        _ when id.StartsWith("nvidia-", StringComparison.Ordinal) => "NVIDIA-x64",
+        _ => "Intel-x64",
+    };
+
     internal static (int Failed, JsonArray Items) RunSelfChecks()
     {
         var checks = new Checks();
 
-        // Tiers: every sample device lands in the expected class with the expected demos open or greyed.
-        foreach (var sample in SimulatedDevices.All)
+        // Every device kit profile lands in the class, tiers, model placements and package worked out by hand for it.
+        foreach (var sample in SimulatedDevices.Profiles)
         {
             var a = Tiers.Assess(sample.Hardware);
             checks.Add("tiers", $"{sample.Id} class", a.Class == sample.ExpectedClass, $"got '{a.Class}', expected '{sample.ExpectedClass}'");
-            checks.Add("tiers", $"{sample.Id} every surface", a.TierOf(TierId.Everyday).Available == sample.Everyday);
-            checks.Add("tiers", $"{sample.Id} npu", a.TierOf(TierId.CopilotPlus).Available == sample.Npu);
-            checks.Add("tiers", $"{sample.Id} builder", a.TierOf(TierId.Builder).Available == sample.Builder);
+            string want = $"{sample.Everyday}{sample.Npu}{sample.Builder}", got = Marks(a);
+            checks.Add("tiers", $"{sample.Id} tiers", got == want, $"got {got}, expected {want}");
+            foreach (var (role, placement) in new[] { ("npu", sample.NpuModel), ("draft", sample.DraftModel), ("code", sample.CodeModel) })
+            {
+                string have = a.Expected.GetValueOrDefault(role)?.Key ?? "-";
+                checks.Add("models", $"{sample.Id} {role}", have == (placement ?? "-"), $"got {have}, expected {placement ?? "-"}");
+            }
             checks.Add("tiers", $"{sample.Id} router always open", a.Demo(DemoId.Router).Available);
             foreach (var d in a.Demos.Where(d => !d.Available))
                 checks.Add("tiers", $"{sample.Id} {d.Id} greyed with a reason", d.Reason.Length > 10, d.Reason);
-            checks.Add("tiers", $"{sample.Id} roles match open demos",
-                a.Roles.All(r => a.Demos.Any(d => d.Available && d.Role == r)) && (sample.Builder == a.Roles.Contains("code")));
+            var openRoles = a.Demos.Where(d => d.Available && d.Role.Length > 0).Select(d => d.Role).ToHashSet();
+            checks.Add("tiers", $"{sample.Id} roles match open demos", openRoles.SetEquals(a.Roles), string.Join(",", a.Roles));
+            if (sample.Npu == 'Y')
+                checks.Add("tiers", $"{sample.Id} leads with the NPU demo", a.NpuFirst && a.Ordered[0].Id == DemoId.Npu, string.Join(",", a.Ordered.Select(d => d.Id)));
+            checks.Add("package", $"{sample.Id} package", KitPackage.Recommended(sample.Hardware) == PackageFor(sample.Id),
+                $"got {KitPackage.Recommended(sample.Hardware)}, expected {PackageFor(sample.Id)}");
         }
+        foreach (string id in SimulatedDevices.Unexpected)
+            checks.Add("tiers", $"{id} has expectations", false, "The device kit has a profile the expectations table does not cover.");
+        foreach (var (alias, target) in SimulatedDevices.Aliases)
+            checks.Add("tiers", $"alias {alias} is {target}", ReferenceEquals(SimulatedDevices.Find(alias)?.Hardware, SimulatedDevices.Find(target)?.Hardware));
+
         var ultra = Tiers.Assess(SimulatedDevices.Find("laptop-ultra")!.Hardware);
         checks.Add("claims", "Ultra is presented as a Builder PC", ultra.Class == Tiers.ClassBuilder && !ultra.ClassLine.Contains("Copilot+", StringComparison.Ordinal));
         checks.Add("claims", "Ultra code generation open, NPU demo greyed", ultra.Demo(DemoId.Code).Available && !ultra.Demo(DemoId.Npu).Available);
         var pro = Tiers.Assess(SimulatedDevices.Find("pro-snapdragon")!.Hardware);
         checks.Add("claims", "Snapdragon Pro: code generation greyed toward the Ultra",
             !pro.Demo(DemoId.Code).Available && pro.Demo(DemoId.Code).Reason.Contains("Laptop Ultra", StringComparison.Ordinal));
+        checks.Add("claims", "Copilot+ class line asks to confirm the exact SKU", pro.ClassLine.Contains("exact SKU", StringComparison.Ordinal));
+        var x2Plus8 = Tiers.Assess(SimulatedDevices.Find("snapdragon-x2-plus-8")!.Hardware);
+        checks.Add("claims", "X2 Plus with 8 GB is not called Copilot+", x2Plus8.Class != Tiers.ClassCopilotPlus
+            && x2Plus8.ClassLine.Contains("16 GB or more", StringComparison.Ordinal) && x2Plus8.TierOf(TierId.CopilotPlus).Partial);
 
         // The x64 kit on an Arm64 Surface keeps the device class but steers GPU and NPU demos to the Arm64 kit.
-        foreach (string id in new[] { "laptop-ultra", "pro-snapdragon" })
+        var ultraDevice = Dk.SimulatedProfiles.All.First(d => d.Id == "nvidia-n1x-128");
+        var emulatedPairs = new (string Name, Assessment Emulated, Assessment Native)[]
         {
-            var emulated = Tiers.Assess(SimulatedDevices.Find(id)!.Hardware with { Architecture = "arm64 (app runs as x64 under emulation)" });
-            var native = Tiers.Assess(SimulatedDevices.Find(id)!.Hardware);
-            checks.Add("tiers", $"{id} under emulation keeps its class", emulated.Class == native.Class, emulated.Class);
-            checks.Add("tiers", $"{id} under emulation: GPU and NPU demos point to the Arm64 kit",
+            ("snapdragon-x-elite-16", Tiers.Assess(SimulatedDevices.Find("snapdragon-x-elite-16-emulated")!.Hardware), Tiers.Assess(SimulatedDevices.Find("snapdragon-x-elite-16")!.Hardware)),
+            ("nvidia-n1x-128", Tiers.Assess(HardwareProbe.Simulate(ultraDevice with { Raw = ultraDevice.Raw with { ProcessArch = "x64" } })), ultra),
+        };
+        foreach (var (name, emulated, native) in emulatedPairs)
+        {
+            checks.Add("tiers", $"{name} under emulation keeps its class", emulated.Hardware.IsEmulated && emulated.Class == native.Class, emulated.Class);
+            checks.Add("tiers", $"{name} under emulation: GPU and NPU demos point to the Arm64 kit",
                 emulated.Demos.Where(d => d.Id is DemoId.Code or DemoId.Npu && native.Demo(d.Id).Available)
                     .All(d => !d.Available && d.Reason.Contains("Arm64 kit", StringComparison.Ordinal))
-                && emulated.Demo(DemoId.Recap).Available && emulated.ClassLine.Contains("Arm64 kit", StringComparison.Ordinal));
+                && emulated.ClassLine.Contains("Arm64 kit", StringComparison.Ordinal));
+            checks.Add("tiers", $"{name} under emulation: drafting still runs, on the CPU",
+                emulated.Demo(DemoId.Recap).Available && emulated.Expected.GetValueOrDefault("draft")?.Lane == "cpu");
+            checks.Add("package", $"{name} under emulation asks for the Arm64 package",
+                KitPackage.Recommended(emulated.Hardware).EndsWith("-arm64", StringComparison.Ordinal));
         }
+
+        // The device kit's own checks: catalog, classifier and golden vectors.
+        foreach (var result in Dk.DeviceKitSelfTest.Run())
+            checks.Add("devicekit", result.Name, result.Passed, result.Detail);
 
         // The PC the test runs on must assess without errors.
         try
         {
             var real = Tiers.Assess(HardwareProbe.Probe());
-            checks.Add("tiers", "this PC assesses", real.Tiers.Count == 3, real.Class);
+            checks.Add("tiers", "this PC assesses", real.Tiers.Count == 3 && real.Ordered.Any(d => d.Available), $"{real.Class}, {Marks(real)}");
         }
         catch (Exception exception) { checks.Add("tiers", "this PC assesses", false, exception.Message); }
 
@@ -222,7 +294,8 @@ internal static class Headless
 
     // ---------------------------------------------------------------- live test
 
-    /// <summary>Loads the models this PC's open demos need and runs each open demo's built-in preset, checking the answers.</summary>
+    /// <summary>Loads the models this PC's open demos need and runs each open demo's built-in preset, checking the answers.
+    /// Reports where each model was expected to run (from the device catalog) and where it really ran.</summary>
     private static async Task<int> LiveTestAsync(AppOptions options)
     {
         if (options.Simulate is not null)
@@ -234,33 +307,49 @@ internal static class Headless
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(options.AllowDownload ? 90 : 20));
         var a = Tiers.Assess(HardwareProbe.Probe());
         Console.WriteLine(Describe(a));
-        var report = new JsonObject { ["mode"] = "live-test", ["assessment"] = a.Describe() };
+        if (options.Lane is not null) Console.WriteLine($"Test mode: every model runs on the {options.Lane.ToUpperInvariant()} (--lane {options.Lane}).");
+        var report = new JsonObject
+        {
+            ["mode"] = "live-test", ["assessment"] = a.Describe(), ["packageInfo"] = PackageInfo(a.Hardware), ["forcedLane"] = options.Lane,
+        };
         var runs = new JsonArray();
         var plans = new JsonArray();
+        var placements = new JsonArray();
         int failed = 0;
-        await using var engine = new KitEngine(a.Hardware);
+        await using var engine = new KitEngine(a.Hardware, options.Lane);
         var clock = Stopwatch.StartNew();
         try
         {
             await engine.InitAsync(options.AllowDownload, cts.Token);
             report["initSeconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
+            var planned = await engine.PlanRolesAsync(a.Roles, options.AllowDownload, cts.Token);
             foreach (string role in a.Roles)
             {
-                var plan = await engine.PlanAsync(role, options.AllowDownload, cts.Token);
+                var plan = planned[role];
                 plans.Add(plan.Describe());
                 Console.WriteLine($"{RoleCatalog.Purpose(role)}: {plan.Summary}");
                 var (used, loaded) = await engine.LoadWithFallbackAsync(plan, options.AllowDownload, p => Console.WriteLine("  " + p), cts.Token);
                 if (used != plan) plans.Add(used.Describe());
+                string want = options.Lane is null ? a.Expected.GetValueOrDefault(role)?.Key ?? "-" : "-";
+                string got = loaded is null ? "-" : MemoryLedger.Key(loaded.Inner.Choice.Alias, loaded.Lane);
+                placements.Add(new JsonObject
+                {
+                    ["role"] = role, ["expected"] = want, ["actual"] = got, ["matches"] = want == got,
+                    ["device"] = loaded?.Device, ["ep"] = loaded?.Ep, ["loadSeconds"] = loaded is null ? null : Math.Round(loaded.LoadSeconds + loaded.WarmSeconds, 1),
+                });
                 if (loaded is null)
                 {
                     failed++;
                     Console.WriteLine($"FAIL {role}: {engine.Problem(role)}");
+                    continue;
                 }
-                else Console.WriteLine($"  ready: {loaded.Short}, load {Format.Seconds(loaded.LoadSeconds)}, warm {Format.Seconds(loaded.WarmSeconds)}");
+                Console.WriteLine($"  ready: {loaded.Short}, load {Format.Seconds(loaded.LoadSeconds)}, warm {Format.Seconds(loaded.WarmSeconds)}");
+                if (options.Lane is null)
+                    Console.WriteLine(want == got ? $"  placement: {got}, as planned" : $"  NOTE placement: {got}, planned {want} (fell back; see the plan notes)");
             }
-            foreach (var spec in Demos.All)
+            foreach (var state in a.Ordered)
             {
-                var state = a.Demo(spec.Id);
+                var spec = Demos.Get(state.Id);
                 if (!state.Available)
                 {
                     runs.Add(new JsonObject { ["demo"] = spec.Id.ToString(), ["skipped"] = true, ["reason"] = state.Reason });
@@ -298,6 +387,7 @@ internal static class Headless
             Console.WriteLine($"FAIL live test: {Format.FirstLine(exception.Message)}");
         }
         report["plans"] = plans;
+        report["placements"] = placements;
         report["runs"] = runs;
         report["engine"] = engine.Describe();
         report["failed"] = failed;

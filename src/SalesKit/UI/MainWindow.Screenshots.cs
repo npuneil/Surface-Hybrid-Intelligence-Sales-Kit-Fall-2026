@@ -60,10 +60,20 @@ internal sealed partial class MainWindow
             foreach (string id in new[] { "cpu", "gpu", "npu", "memory" })
                 Check($"silicon card {id}", Find<TextBlock>(_root, "silicon-" + id)?.Text.Length > 0);
             Check("models card", Find<Border>(_root, "models-card") is not null);
+            foreach (var lane in hw.Profile.Lanes)
+                Check($"lane card {lane.Id}", Find<Border>(_root, "lane-" + lane.Id) is not null && Find<TextBlock>(_root, "lane-device-" + lane.Id)?.Text.Length > 0);
+            Check("NPU-first pill matches the device class", (Find<Border>(_root, "npu-first") is not null) == _assessment.NpuFirst, hw.Profile.DeviceClass);
+            Check("package line names this Surface's package",
+                Find<TextBlock>(_root, "package-name")?.Text.Contains(KitPackage.Describe(KitPackage.Recommended(hw)), StringComparison.Ordinal) == true
+                || (!hw.IsSimulated && (KitPackage.Silicon == "any" || KitPackage.Name == KitPackage.Recommended(hw))),
+                Find<TextBlock>(_root, "package-name")?.Text ?? "missing");
+            Check("capabilities list", Find<Expander>(_root, "capabilities") is not null);
 
             // Live demos: every chip, then each demo (run live with --run-demos; the router always, since it needs no model).
             Navigate("demos");
             await Task.Delay(600);
+            var firstOpen = _assessment.Ordered.First(d => d.Available).Id;
+            Check("first open demo selected", _selected == firstOpen, $"{_selected}, expected {firstOpen}");
             foreach (var spec in Demos.All)
                 Check($"demo chip {spec.Id}", Find<Button>(_root, "demo-chip-" + spec.Id) is not null);
             foreach (var spec in Demos.All)
@@ -72,11 +82,14 @@ internal sealed partial class MainWindow
                 SelectDemo(spec.Id);
                 await Task.Delay(500);
                 var view = _demoViews[spec.Id];
+                string runsOn = (Find<Border>(_root, "demo-runs-on")?.Child as TextBlock)?.Text ?? "";
                 if (!state.Available)
                 {
                     Check($"{spec.Id} greyed with reason", Find<TextBlock>(_root, "demo-locked-reason")?.Text == state.Reason, state.Reason);
                 }
-                else if (spec.Id == DemoId.Router || _options.RunDemos)
+                else Check($"{spec.Id} says where it runs",
+                    runsOn.Length > 12 && (spec.Id == DemoId.Router || state.Expected is null || runsOn.Contains(" on the ", StringComparison.Ordinal)), runsOn);
+                if (state.Available && (spec.Id == DemoId.Router || _options.RunDemos))
                 {
                     var preset = spec.Id == DemoId.Router ? spec.Presets.First(p => p.Title == "Private + big") : spec.Presets[0];
                     view.Input!.Text = preset.Text;

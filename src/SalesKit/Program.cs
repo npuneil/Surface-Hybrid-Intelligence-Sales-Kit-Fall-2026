@@ -8,11 +8,14 @@ internal sealed record AppOptions(
     string? Page, bool RunDemos, bool AllowDownload, bool Windowed, int WindowWidth, int WindowHeight, string? DataDirectory, bool NoAutoLoad)
 {
     private static readonly string[] Flags = ["--self-test", "--live-test", "--probe", "--list-profiles", "--run-demos", "--allow-download", "--windowed", "--no-auto-load"];
-    private static readonly string[] Valued = ["--simulate", "--report", "--screenshot", "--page", "--window-size", "--data-dir"];
+    private static readonly string[] Valued = ["--simulate", "--report", "--screenshot", "--page", "--window-size", "--data-dir", "--lane"];
 
     internal bool Headless => SelfTest || LiveTest || Probe || ListProfiles;
 
     internal string[] Problems { get; private init; } = [];
+
+    /// <summary>Test mode: every model runs on this lane (npu, gpu or cpu) when it can, instead of where the device kit puts it.</summary>
+    internal string? Lane { get; private init; }
 
     internal static AppOptions Parse(string[] args)
     {
@@ -47,11 +50,14 @@ internal sealed record AppOptions(
         if (page is not null && !page.StartsWith("--", StringComparison.Ordinal) && page is not ("device" or "demos" or "talk"))
             problems.Add($"--page '{page}' must be device, demos or talk.");
         string? screenshots = Value("--screenshot");
+        string? lane = Value("--lane")?.ToLowerInvariant();
+        if (lane is not null && !lane.StartsWith("--", StringComparison.Ordinal) && lane is not ("npu" or "gpu" or "cpu"))
+            problems.Add($"--lane '{lane}' must be npu, gpu or cpu.");
         return new AppOptions(
             Value("--simulate"), Flag("--self-test"), Flag("--live-test"), Flag("--probe"), Flag("--list-profiles"), Value("--report"),
             screenshots, page, Flag("--run-demos"), Flag("--allow-download"), sized || screenshots is not null || Flag("--windowed"),
             width, height, Value("--data-dir"), Flag("--no-auto-load"))
-        { Problems = problems.ToArray() };
+        { Problems = problems.ToArray(), Lane = lane is "npu" or "gpu" or "cpu" ? lane : null };
     }
 }
 
@@ -77,7 +83,7 @@ internal static class Program
             _ = Native.AttachConsole(-1);
             foreach (string problem in options.Problems) Console.Error.WriteLine(problem);
             Console.Error.WriteLine("Options: --simulate ID, --list-profiles, --probe, --self-test, --live-test [--allow-download], --report FILE, " +
-                "--screenshot DIR [--run-demos], --page device|demos|talk, --windowed, --window-size WxH, --no-auto-load, --data-dir DIR");
+                "--screenshot DIR [--run-demos], --page device|demos|talk, --lane npu|gpu|cpu, --windowed, --window-size WxH, --no-auto-load, --data-dir DIR");
             return 2;
         }
         AppPaths.OverrideData(options.DataDirectory);
@@ -92,7 +98,8 @@ internal static class Program
             if (options.Simulate is not null && SimulatedDevices.Find(options.Simulate) is null)
             {
                 _ = Native.AttachConsole(-1);
-                Console.Error.WriteLine($"Unknown --simulate profile '{options.Simulate}'. Use one of: {string.Join(", ", SimulatedDevices.All.Select(s => s.Id))}.");
+                Console.Error.WriteLine($"Unknown --simulate profile '{options.Simulate}'. Use one of: {string.Join(", ", SimulatedDevices.Profiles.Select(s => s.Id))} " +
+                    "(or a short id from --list-profiles).");
                 return 2;
             }
             WinRT.ComWrappersSupport.InitializeComWrappers();

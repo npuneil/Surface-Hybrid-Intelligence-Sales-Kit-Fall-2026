@@ -47,8 +47,14 @@ internal sealed partial class MainWindow : Window
         var hardware = Program.Hardware(options);
         _assessment = Tiers.Assess(hardware);
         AppPaths.Log($"Kit started on {hardware.DeviceLabel} ({_assessment.Class}){(_sample is null ? "" : $", simulating {_sample.Id}")}");
-        _engine = _sample is null ? new KitEngine(hardware) : null;
-        foreach (string role in _assessment.Roles) _roles[role] = new RoleStatus(role);
+        _engine = _sample is null ? new KitEngine(hardware, options.Lane) : null;
+        foreach (string role in _assessment.Roles)
+            _roles[role] = new RoleStatus(role)
+            {
+                Text = options.Lane is null && _assessment.Expected.GetValueOrDefault(role) is { } planned
+                    ? $"Planned: {planned.Summary}. Waiting for local AI to start."
+                    : "Waiting for local AI to start.",
+            };
         if (_engine is not null) _engine.Changed += () => DispatcherQueue.TryEnqueue(RefreshEngine);
         uint dpi = Native.GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
         _scale = dpi > 0 ? dpi / 96.0 : 1.0;
@@ -99,6 +105,17 @@ internal sealed partial class MainWindow : Window
                 Title = "Simulated device",
                 Message = $"{_sample.Title}. Tiers and demos show what that Surface would see. Live AI runs only on a real Surface.",
             }, "simulated-banner"));
+        }
+        else if (KitPackage.Mismatch(_assessment.Hardware) is { } package)
+        {
+            _root.Children.Add(Id(new InfoBar
+            {
+                IsOpen = true,
+                IsClosable = !package.Warning,
+                Severity = package.Warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
+                Title = package.Title,
+                Message = package.Message,
+            }, "package-banner"));
         }
         _nav.PaneDisplayMode = NavigationViewPaneDisplayMode.Top;
         _nav.IsSettingsVisible = false;
@@ -190,11 +207,13 @@ internal sealed partial class MainWindow : Window
             await Task.Run(async () =>
             {
                 await _engine.InitAsync(getReady, ct);
-                foreach (var status in _roles.Values)
+                var open = _roles.Values.Where(s => _engine.Role(s.Role) is null).ToList();
+                foreach (var status in open) Update(status, RolePhase.Checking, "Finding the best model for this Surface...");
+                // Planned together so the models this Surface loads at once fit its memory.
+                var plans = await _engine.PlanRolesAsync(open.Select(s => s.Role), getReady, ct);
+                foreach (var status in open)
                 {
-                    if (_engine.Role(status.Role) is not null) continue;
-                    Update(status, RolePhase.Checking, "Finding the best model for this Surface...");
-                    var plan = await _engine.PlanAsync(status.Role, getReady, ct);
+                    var plan = plans[status.Role];
                     status.Plan = plan;
                     if (plan.Ok) Update(status, plan.Cached ? RolePhase.Waiting : RolePhase.NeedsDownload, plan.Summary + ".");
                     else if (getReady) Update(status, RolePhase.Failed, plan.Problem);
@@ -205,7 +224,7 @@ internal sealed partial class MainWindow : Window
             var toLoad = _roles.Values.Where(s => s.Plan is { Ok: true } && _engine.Role(s.Role) is null).ToList();
             if (getReady)
             {
-                var downloads = toLoad.Where(s => !s.Plan!.Cached).Select(s => s.Plan!).GroupBy(p => p.Model!.Id).Select(g => g.First()).ToList();
+                var downloads = toLoad.Where(s => !s.Plan!.Cached).Select(s => s.Plan!).GroupBy(p => p.Model!.VariantId).Select(g => g.First()).ToList();
                 if (downloads.Count > 0 && !await ConfirmDownloadAsync(downloads))
                 {
                     toLoad = toLoad.Where(s => s.Plan!.Cached).ToList();
@@ -248,7 +267,7 @@ internal sealed partial class MainWindow : Window
     {
         double total = downloads.Sum(p => p.SizeGb);
         var list = Stack(6, downloads.Select(p => (UIElement)Body(
-            $"{p.Label} for {RoleCatalog.Purpose(p.Role).ToLowerInvariant()}: {Format.Gb(p.SizeGb)}, runs on the {LoadedModel.DeviceWord(p.Device)} ({p.Ep})", Ink)).ToArray());
+            $"{p.Label} for {RoleCatalog.PurposeMidSentence(p.Role)}: {Format.Gb(p.SizeGb)}, runs on the {LoadedModel.DeviceWord(p.Device)} ({p.Ep})", Ink)).ToArray());
         var dialog = new ContentDialog
         {
             XamlRoot = _root.XamlRoot,

@@ -57,8 +57,8 @@ internal static class Demos
             "You rewrite emails. Return only the rewritten email, with a greeting and a sign-off.",
             220, ["Jen"], "The NPU"),
         new(DemoId.Code, "Local code generation", "\uE943",
-            "A 14-billion-parameter coding model writes working code on the laptop's NVIDIA RTX GPU.",
-            "This is why the Ultra is a Builder PC: developers build and test AI on the laptop with CUDA, then ship smaller models to the Copilot+ PCs in the fleet.",
+            "A coding model writes working code on this laptop's NVIDIA RTX GPU, with nothing sent to the cloud.",
+            "This is the Builder PC story: developers build and test AI on Surface Laptop Ultra with CUDA, then ship smaller models to the Copilot+ PCs in the fleet.",
             "What to build",
             [
                 new("Python: top customers", "Write a Python function top_customers(csv_path, n=5) that reads a CSV with columns customer and revenue, totals revenue per customer and returns the top n as a list of (customer, total) tuples. Include a short usage example."),
@@ -66,7 +66,7 @@ internal static class Demos
                 new("C#: email check", "Write a C# method IsValidEmail(string value) that uses a regular expression, plus three example calls with the expected result."),
             ],
             "You are a senior developer. Return one fenced code block with brief comments, then one sentence on how to run it. No other text.",
-            450, ["```"], "The NVIDIA RTX GPU (CUDA)"),
+            450, ["```"], "An NVIDIA RTX GPU (CUDA)"),
     ];
 
     internal static DemoSpec Get(DemoId id) => All.First(d => d.Id == id);

@@ -1,30 +1,60 @@
-using Microsoft.Win32;
+using Dk = SurfaceDeviceKit;
 
 namespace SalesKit.Core;
 
-internal sealed record GpuAdapter(string Name, double MemoryGb);
-
-/// <summary>What this PC is, read from the registry and Win32 (no WMI, no network, no admin rights).</summary>
-internal sealed record HardwareInfo(
-    string Cpu, string Manufacturer, string Model, string Sku,
-    IReadOnlyList<GpuAdapter> Gpus, IReadOnlyList<string> Npus,
-    double InstalledGb, double VisibleGb, string Vendor, string Architecture, string Os, string Machine)
+/// <summary>What this PC is, as the Surface device kit sees it (registry, Win32 and DXGI reads: no WMI, no network, no admin rights).
+/// <see cref="Report"/> is the kit's whole answer (lanes, capabilities and per-workload model plans); the properties here are the
+/// short labels the pages and the probe output use.</summary>
+internal sealed class HardwareInfo
 {
-    /// <summary>Set when the hardware is a built-in sample device (--simulate), not the PC the kit runs on.</summary>
-    public string? SimulatedAs { get; init; }
+    private HardwareInfo(Dk.DeviceReport report, string machine)
+    {
+        Report = report;
+        Machine = machine;
+    }
 
-    public bool IsSimulated => SimulatedAs is not null;
+    internal static HardwareInfo From(Dk.DeviceReport report, string? machine = null) =>
+        new(report, machine ?? (report.Profile.Source == "simulated" ? "SAMPLE" : Environment.MachineName));
+
+    public Dk.DeviceReport Report { get; }
+
+    public Dk.DeviceProfile Profile => Report.Profile;
+
+    public string Machine { get; }
+
+    /// <summary>The sample device id when this is a built-in sample (--simulate), not the PC the kit runs on.</summary>
+    public string? SimulatedAs => Profile.SimulatedId;
+
+    public bool IsSimulated => Profile.Source == "simulated";
+
+    public string Cpu => Profile.Cpu.Name;
+
+    public string Manufacturer => Profile.Manufacturer;
+
+    public string Model => Profile.Product;
+
+    public double InstalledGb => Profile.Memory.InstalledGb;
+
+    public double VisibleGb => Profile.Memory.VisibleGb;
 
     public double MemoryGb => InstalledGb > 0 ? InstalledGb : VisibleGb;
 
-    public bool HasNvidiaGpu => Gpus.Any(g => g.Name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase));
+    public IReadOnlyList<Dk.GpuInfo> Gpus => Profile.Gpus;
+
+    public IReadOnlyList<Dk.NpuInfo> Npus => Profile.Npus;
+
+    public bool HasNvidiaGpu => Gpus.Any(g => g.Vendor == "nvidia");
 
     public bool HasNpu => Npus.Count > 0;
 
-    /// <summary>The x64 kit running on an Arm64 Surface: local models are limited to the CPU (no CUDA, no NPU).</summary>
-    public bool IsEmulated => Architecture.Contains("under emulation", StringComparison.Ordinal);
+    /// <summary>An x64 build running on an Arm64 Surface: GPU and NPU runtimes cannot load, so local models use only the CPU.</summary>
+    public bool IsEmulated => Profile.Os.Emulated;
 
-    public double BestGpuMemoryGb => Gpus.Count == 0 ? 0 : Gpus.Max(g => g.MemoryGb);
+    public Dk.LaneInfo Lane(string id) => Profile.Lane(id) ?? throw new KeyNotFoundException($"No lane '{id}'.");
+
+    /// <summary>qualcomm, intel, nvidia, amd or unknown: whose chip this is (an Intel laptop with an RTX GPU is intel).</summary>
+    public string Vendor => Profile.Cpu.Vendor is "qualcomm" or "intel" or "nvidia" or "amd" ? Profile.Cpu.Vendor
+        : HasNvidiaGpu ? "nvidia" : "unknown";
 
     public string SiliconLabel => Vendor switch
     {
@@ -35,6 +65,12 @@ internal sealed record HardwareInfo(
         _ => "Unknown",
     };
 
+    public string Architecture => IsEmulated ? $"{Profile.Os.Arch} (app runs as {Profile.Os.ProcessArch} under emulation)" : Profile.Os.Arch;
+
+    public string Os => Profile.Os.Version.Length > 0
+        ? $"Windows {Profile.Os.Version}{(Profile.Os.Build > 0 ? $" (build {Profile.Os.Build})" : "")}"
+        : "Windows 11";
+
     public string DeviceLabel
     {
         get
@@ -44,15 +80,15 @@ internal sealed record HardwareInfo(
         }
     }
 
-    public bool IsSurface => Manufacturer.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) && Model.Contains("Surface", StringComparison.OrdinalIgnoreCase);
+    public bool IsSurface => Profile.IsSurface;
 
-    public string MemoryLabel => $"{Math.Round(MemoryGb):0} GB";
+    public string MemoryLabel => Profile.Memory.Tier > 0 ? $"{Profile.Memory.Tier} GB" : $"{Math.Round(MemoryGb):0} GB";
 
     public string ShortCpu => Clean(Cpu);
 
     public string GpuLabel => Gpus.Count == 0 ? "No GPU reported" : string.Join(" + ", Gpus.Select(g => Clean(g.Name)));
 
-    public string NpuLabel => Npus.Count == 0 ? "No NPU found" : string.Join(" + ", Npus.Select(Clean));
+    public string NpuLabel => Npus.Count == 0 ? "No NPU found" : string.Join(" + ", Npus.Select(n => Clean(n.Name)));
 
     internal static string Clean(string name)
     {
@@ -67,114 +103,60 @@ internal sealed record HardwareInfo(
         ["machine"] = Machine,
         ["manufacturer"] = Manufacturer,
         ["model"] = Model,
-        ["sku"] = Sku,
+        ["sku"] = Profile.Sku,
         ["cpu"] = Cpu,
         ["vendor"] = Vendor,
-        ["gpus"] = new JsonArray(Gpus.Select(g => (JsonNode)new JsonObject { ["name"] = g.Name, ["memoryGb"] = Math.Round(g.MemoryGb, 1) }).ToArray()),
-        ["npus"] = new JsonArray(Npus.Select(n => (JsonNode)n).ToArray()),
+        ["gpus"] = new JsonArray(Gpus.Select(g => (JsonNode)new JsonObject
+        {
+            ["name"] = g.Name, ["vendor"] = g.Vendor, ["kind"] = g.Kind, ["memoryGb"] = Math.Round(g.VramGb, 1),
+        }).ToArray()),
+        ["npus"] = new JsonArray(Npus.Select(n => (JsonNode)new JsonObject
+        {
+            ["name"] = n.Name, ["vendor"] = n.Vendor, ["ratedTops"] = n.RatedTops, ["runsModels"] = n.LlmCapable,
+        }).ToArray()),
         ["installedGb"] = Math.Round(InstalledGb, 1),
         ["visibleGb"] = Math.Round(VisibleGb, 1),
         ["architecture"] = Architecture,
         ["os"] = Os,
+        ["pcClass"] = Profile.PcClass,
+        ["deviceClass"] = Profile.DeviceClass,
+        ["lanes"] = new JsonArray(Profile.Lanes.Select(l => (JsonNode)new JsonObject
+        {
+            ["id"] = l.Id, ["kind"] = l.Kind, ["available"] = l.Available, ["device"] = l.Device, ["budgetGb"] = l.BudgetGb,
+            ["eps"] = new JsonArray(l.Eps.Select(e => (JsonNode)e).ToArray()), ["note"] = l.Note,
+        }).ToArray()),
+        ["catalogVersion"] = Report.CatalogVersion,
     };
 }
 
+/// <summary>The device kit's probe of this PC, and the built-in sample devices run through the same classifier.</summary>
 internal static class HardwareProbe
 {
-    private const string DisplayClass = "{4d36e968-e325-11ce-bfc1-08002be10318}";
-    private const string ComputeAcceleratorClass = "{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}";
     private static HardwareInfo? _cached;
 
-    internal static HardwareInfo Probe() => _cached ??= ProbeCore();
+    internal static HardwareInfo Probe() => _cached ??= HardwareInfo.From(Dk.DeviceKit.Service.Detected);
 
-    private static HardwareInfo ProbeCore()
+    /// <summary>A sample device classified exactly like a probed one. It covers the AI hardware only: free disk space, PowerPoint
+    /// and nvidia-smi still come from this PC, because that is what would really happen here.</summary>
+    internal static HardwareInfo Simulate(Dk.SimulatedDevice device, bool keepLocalFacts = true)
     {
-        string cpu = Reg(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").Trim();
-        string manufacturer = Reg(@"HARDWARE\DESCRIPTION\System\BIOS", "SystemManufacturer");
-        string model = Reg(@"HARDWARE\DESCRIPTION\System\BIOS", "SystemProductName");
-        string sku = Reg(@"HARDWARE\DESCRIPTION\System\BIOS", "SystemSKU");
-        var gpus = new List<GpuAdapter>();
-        var npus = new List<string>();
-        foreach (var (description, memoryGb) in ClassDevices(DisplayClass))
-        {
-            if (description.Contains("NPU", StringComparison.OrdinalIgnoreCase)) npus.Add(description);
-            else if (!Regex.IsMatch(description, "Basic (Display|Render)|Remote Display|Indirect|Virtual", RegexOptions.IgnoreCase))
-                gpus.Add(new GpuAdapter(description, memoryGb));
-        }
-        foreach (var (description, _) in ClassDevices(ComputeAcceleratorClass))
-            if (!npus.Contains(description, StringComparer.OrdinalIgnoreCase)) npus.Add(description);
-
-        double installed = Native.GetPhysicallyInstalledSystemMemory(out ulong kb) ? kb / 1024d / 1024d : 0;
-        double visible = Native.MemoryStatus().TotalPhys / 1024d / 1024d / 1024d;
-
-        string os = $"Windows {Reg(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "DisplayVersion")} (build {Reg(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild")}.{RegInt(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "UBR")})".Replace("  ", " ");
-        string arch = RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
-        if (RuntimeInformation.ProcessArchitecture != RuntimeInformation.OSArchitecture)
-            arch += $" (app runs as {RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()} under emulation)";
-        return new HardwareInfo(cpu, manufacturer, model, sku, gpus, npus, installed, visible, VendorOf(cpu, gpus), arch, os, Environment.MachineName);
-    }
-
-    internal static string VendorOf(string cpu, IReadOnlyList<GpuAdapter> gpus) =>
-        Has(cpu, "Snapdragon") || Has(cpu, "Qualcomm") ? "qualcomm" :
-        Has(cpu, "NVIDIA") ? "nvidia" :
-        Has(cpu, "Intel") ? "intel" :
-        Has(cpu, "AMD") ? "amd" :
-        gpus.Any(g => Has(g.Name, "NVIDIA")) ? "nvidia" : "unknown";
-
-    private static bool Has(string text, string token) => text.Contains(token, StringComparison.OrdinalIgnoreCase);
-
-    private static List<(string Description, double MemoryGb)> ClassDevices(string classGuid)
-    {
-        var found = new List<(string, double)>();
-        try
-        {
-            using var root = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Control\Class\{classGuid}");
-            if (root is null) return found;
-            foreach (string name in root.GetSubKeyNames())
+        var raw = device.Raw;
+        if (keepLocalFacts && LocalRaw() is { } local)
+            raw = raw with
             {
-                if (!Regex.IsMatch(name, @"^\d{4}$")) continue;
-                try
-                {
-                    using var key = root.OpenSubKey(name);
-                    string description = key?.GetValue("DriverDesc") as string ?? "";
-                    if (description.Length == 0) continue;
-                    double memory = Bytes(key!.GetValue("HardwareInformation.qwMemorySize")) ?? Bytes(key.GetValue("HardwareInformation.MemorySize")) ?? 0;
-                    if (!found.Any(f => f.Item1 == description)) found.Add((description, memory / 1024d / 1024d / 1024d));
-                }
-                catch (System.Security.SecurityException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-        }
-        catch (Exception exception) { AppPaths.LogError("Probe " + classGuid, exception); }
-        return found;
+                ModelDrive = local.ModelDrive, FreeDiskGb = local.FreeDiskGb, TotalDiskGb = local.TotalDiskGb,
+                NvidiaSmi = local.NvidiaSmi, PowerPoint = local.PowerPoint, PowerPointVersion = local.PowerPointVersion,
+            };
+        return HardwareInfo.From(Dk.DeviceDetectionService.Analyze(raw, Dk.Catalog.Default, "simulated", device.Id, device.Label), "SAMPLE");
     }
 
-    private static double? Bytes(object? value) => value switch
+    private static Dk.RawHardware? LocalRaw()
     {
-        long l => l,
-        int i => (uint)i,
-        byte[] { Length: >= 8 } b => BitConverter.ToInt64(b, 0),
-        byte[] { Length: >= 4 } b => BitConverter.ToUInt32(b, 0),
-        _ => null,
-    };
-
-    private static string Reg(string path, string name)
-    {
-        try
+        try { return Dk.DeviceKit.Service.Detected.Profile.Raw; }
+        catch (Exception exception)
         {
-            using var key = Registry.LocalMachine.OpenSubKey(path);
-            return key?.GetValue(name)?.ToString()?.Trim() ?? "";
+            AppPaths.LogError("Probe for local facts", exception);
+            return null;
         }
-        catch (Exception) { return ""; }
-    }
-
-    private static string RegInt(string path, string name)
-    {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(path);
-            return key?.GetValue(name) is int value ? value.ToString(CultureInfo.InvariantCulture) : "0";
-        }
-        catch (Exception) { return "0"; }
     }
 }

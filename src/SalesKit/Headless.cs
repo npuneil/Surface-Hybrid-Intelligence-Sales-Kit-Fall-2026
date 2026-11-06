@@ -15,6 +15,7 @@ internal static class Headless
                 return 2;
             }
             if (options.ListProfiles) return ListProfiles(options);
+            if (options.RestoreWindows) return RestoreWindows(options);
             if (options.SelfTest) return SelfTest(options);
             if (options.LiveTest) return await LiveTestAsync(options);
             return Probe(options);
@@ -49,6 +50,28 @@ internal static class Headless
         ["recommended"] = KitPackage.Recommended(hw),
         ["note"] = KitPackage.Mismatch(hw)?.Message,
     };
+
+    /// <summary>Each model load puts its capped genai_config.json back straight away; this puts back any left behind (the app was stopped
+    /// mid-load, for example) in every model folder the kit shares, so the other Surface apps see each build as it shipped.</summary>
+    private static int RestoreWindows(AppOptions options)
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roots = KitEngine.SharedAppData.Select(name => Path.Combine(local, name, "models")).ToList();
+        string? forced = Environment.GetEnvironmentVariable("SALESKIT_FOUNDRY_APPDATA");
+        if (!string.IsNullOrWhiteSpace(forced)) roots.Insert(0, Path.Combine(Path.GetFullPath(forced), "models"));
+        var restored = SurfaceDeviceKit.FoundryLocal.ModelWindow.RestoreAll(roots);
+        foreach (string config in restored) Console.WriteLine($"Put back {config}");
+        Console.WriteLine(restored.Count == 0
+            ? "Every model's genai_config.json is as it shipped; nothing to put back."
+            : $"Put back {restored.Count} genai_config.json file(s).");
+        Write(options, new JsonObject
+        {
+            ["mode"] = "restore-windows",
+            ["searched"] = new JsonArray(roots.Select(r => (JsonNode?)JsonValue.Create(r)).ToArray()),
+            ["restored"] = new JsonArray(restored.Select(r => (JsonNode?)JsonValue.Create(r)).ToArray()),
+        });
+        return 0;
+    }
 
     private static int ListProfiles(AppOptions options)
     {
@@ -140,7 +163,7 @@ internal static class Headless
             checks.Add("tiers", $"{sample.Id} class", a.Class == sample.ExpectedClass, $"got '{a.Class}', expected '{sample.ExpectedClass}'");
             string want = $"{sample.Everyday}{sample.Npu}{sample.Builder}", got = Marks(a);
             checks.Add("tiers", $"{sample.Id} tiers", got == want, $"got {got}, expected {want}");
-            foreach (var (role, placement) in new[] { ("npu", sample.NpuModel), ("draft", sample.DraftModel), ("code", sample.CodeModel) })
+            foreach (var (role, placement) in new[] { ("npu", sample.NpuModel), ("draft", sample.DraftModel), ("code", sample.CodeModel), ("industry", sample.IndustryModel) })
             {
                 string have = a.Expected.GetValueOrDefault(role)?.Key ?? "-";
                 checks.Add("models", $"{sample.Id} {role}", have == (placement ?? "-"), $"got {have}, expected {placement ?? "-"}");
@@ -149,7 +172,9 @@ internal static class Headless
             foreach (var d in a.Demos.Where(d => !d.Available))
                 checks.Add("tiers", $"{sample.Id} {d.Id} greyed with a reason", d.Reason.Length > 10, d.Reason);
             var openRoles = a.Demos.Where(d => d.Available && d.Role.Length > 0).Select(d => d.Role).ToHashSet();
-            checks.Add("tiers", $"{sample.Id} roles match open demos", openRoles.SetEquals(a.Roles), string.Join(",", a.Roles));
+            if (sample.IndustryModel is not null) openRoles.Add("industry");
+            checks.Add("tiers", $"{sample.Id} roles match open demos and workflows", openRoles.SetEquals(a.Roles), string.Join(",", a.Roles));
+            checks.Add("tiers", $"{sample.Id} industry model loads last", a.Roles.Length == 0 || a.Industry is null || a.Roles[^1] == "industry", string.Join(",", a.Roles));
             if (sample.Npu == 'Y')
                 checks.Add("tiers", $"{sample.Id} leads with the NPU demo", a.NpuFirst && a.Ordered[0].Id == DemoId.Npu, string.Join(",", a.Ordered.Select(d => d.Id)));
             checks.Add("package", $"{sample.Id} package", KitPackage.Recommended(sample.Hardware) == PackageFor(sample.Id),
@@ -159,10 +184,25 @@ internal static class Headless
             checks.Add("tiers", $"{id} has expectations", false, "The device kit has a profile the expectations table does not cover.");
         foreach (var (alias, target) in SimulatedDevices.Aliases)
             checks.Add("tiers", $"alias {alias} is {target}", ReferenceEquals(SimulatedDevices.Find(alias)?.Hardware, SimulatedDevices.Find(target)?.Hardware));
+        // The live engine walks the same ladder when a build is missing, so no lane may offer a model that failed the workflows live.
+        var failedModels = SimulatedDevices.Profiles
+            .Where(s => s.Hardware.Profile.Lanes.Select(l => (string?)l.Id).Prepend(null)
+                .Any(forced => RoleCatalog.Ladder("industry", s.Hardware.Profile, forced).Any(r => RoleCatalog.FailedIndustry.Contains(r.Alias))))
+            .Select(s => s.Id).ToList();
+        checks.Add("models", "the industry workflows never take a model that failed them live", failedModels.Count == 0, string.Join(",", failedModels));
+        string cpuLine = Tiers.Assess(SimulatedDevices.Find("nvidia-n1x-32")!.Hardware).Industry?.Summary ?? "";
+        checks.Add("models", "a model line names the chip once when the runtime is named after it",
+            cpuLine.EndsWith(" on the CPU", StringComparison.Ordinal) && LoadedModel.OnChip("GPU", "CUDA") == "the GPU (CUDA)", cpuLine);
 
         var ultra = Tiers.Assess(SimulatedDevices.Find("laptop-ultra")!.Hardware);
         checks.Add("claims", "Ultra is presented as a Builder PC", ultra.Class == Tiers.ClassBuilder && !ultra.ClassLine.Contains("Copilot+", StringComparison.Ordinal));
         checks.Add("claims", "Ultra code generation open, NPU demo greyed", ultra.Demo(DemoId.Code).Available && !ultra.Demo(DemoId.Npu).Available);
+        var ultra24 = Tiers.Assess(SimulatedDevices.Find("nvidia-n1x-24")!.Hardware);
+        checks.Add("claims", "a 24 GB Ultra claims no code generation and says why",
+            ultra.ClassLine.Contains("including code generation", StringComparison.Ordinal)
+            && !ultra24.ClassLine.Contains("including code generation", StringComparison.Ordinal) && !ultra24.Demo(DemoId.Code).Available
+            && ultra24.Demo(DemoId.Code).Reason.Contains("GPU memory for the code model", StringComparison.Ordinal),
+            ultra24.ClassLine + " | " + ultra24.Demo(DemoId.Code).Reason);
         var pro = Tiers.Assess(SimulatedDevices.Find("pro-snapdragon")!.Hardware);
         checks.Add("claims", "Snapdragon Pro: code generation greyed toward the Ultra",
             !pro.Demo(DemoId.Code).Available && pro.Demo(DemoId.Code).Reason.Contains("Laptop Ultra", StringComparison.Ordinal));
@@ -272,16 +312,317 @@ internal static class Headless
         }
         checks.Add("sources", "ids are unique", Pitch.Sources.Select(s => s.Id).Distinct().Count() == Pitch.Sources.Length);
         checks.Add("claims", "Hybrid Intelligence tagline", Pitch.OneLiner.Contains(Pitch.Tagline, StringComparison.Ordinal) && AppIdentity.Title.Contains(Pitch.Tagline, StringComparison.Ordinal));
-        checks.Add("claims", "Copilot+ statements cite the 16 GB or 40 TOPS source",
-            Pitch.TierRows.Concat<object>(Pitch.Glossary).All(row => row switch
+        checks.Add("claims", "Copilot+ statements cite their source (S5 or S6 for 16 GB or 40 TOPS, S2 for the Ultra)",
+            Pitch.TierRows.Concat<object>(Pitch.Glossary).Concat(Pitch.Objections).All(row => row switch
             {
                 Pitch.TierRow t when t.Say.Contains("Copilot+", StringComparison.Ordinal) || t.Tier.Contains("Copilot+", StringComparison.Ordinal) => t.Sources.Intersect(["S5", "S6"]).Any(),
                 Pitch.Term g when g.Plain.Contains("Copilot+", StringComparison.Ordinal) || g.Word.Contains("Copilot+", StringComparison.Ordinal) => g.Sources.Intersect(["S5", "S6"]).Any(),
+                Pitch.Objection o when (o.Question + o.Answer).Contains("Copilot+", StringComparison.Ordinal) =>
+                    o.Answer.Contains("16 GB", StringComparison.Ordinal) || o.Answer.Contains("40 TOPS", StringComparison.Ordinal)
+                        ? o.Sources.Intersect(["S5", "S6"]).Any()
+                        : o.Sources.Intersect(["S2", "S5", "S6"]).Any(),
                 _ => true,
             }));
         checks.Add("claims", "talk track sizes", Pitch.Beats.Length == 3 && Pitch.TierRows.Length == 3 && Pitch.FleetSteps.Length >= 3
-            && Pitch.Glossary.Length >= 10 && Pitch.Objections.Length >= 5 && Pitch.DemoFlow.Length == 5);
+            && Pitch.Glossary.Length >= 10 && Pitch.Objections.Length >= 5 && Pitch.DemoFlow.Length == 6);
+
+        IndustryChecks(checks);
+        HarmonyChecks(checks);
+        MemoryChecks(checks);
+        WindowChecks(checks);
         return (checks.Failed, checks.Items);
+    }
+
+    /// <summary>Eight workflows, each with a talk track, a prompt that names its sections, and a sample that holds the facts it checks.</summary>
+    private static void IndustryChecks(Checks checks)
+    {
+        checks.Add("industries", "eight workflows with unique ids",
+            Industries.All.Length == 8 && Industries.All.Select(w => w.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 8);
+        foreach (var w in Industries.All)
+        {
+            checks.Add("industries", $"{w.Id} talk track", w.Title.Length > 3 && w.Industry.Length > 3 && w.Company.Length > 3 && w.Say.Length > 40
+                && w.OneLiner.Length > 20 && w.Personas.Length > 10 && w.Builder.Length > 40 && w.WhyLocal.Length >= 2 && w.Glyph.Length == 1);
+            checks.Add("industries", $"{w.Id} token budget", w.MaxTokens is > 0 and <= 600, $"{w.MaxTokens}");
+            checks.Add("industries", $"{w.Id} prompt names every section",
+                w.Sections.Length >= 2 && w.Sections.All(s => Industries.Mentions(w.System, s)), string.Join(", ", w.Sections));
+            checks.Add("industries", $"{w.Id} sample holds the checked facts",
+                w.Facts.Length >= 2 && w.Facts.All(f => Industries.Mentions(w.Preset.Text, f)), string.Join(", ", w.Facts));
+            string complete = string.Join("\n", w.Sections.Select(s => $"**{s}:** see the notes")) + "\n* " + string.Join(", ", w.Facts);
+            string[] missed = Industries.Missing(w, complete);
+            checks.Add("industries", $"{w.Id} a complete draft passes the check", missed.Length == 0, string.Join(", ", missed));
+            checks.Add("industries", $"{w.Id} a draft without its sections fails the check", Industries.Missing(w, string.Join(", ", w.Facts)).Length > 0);
+        }
+        string cleaned = Industries.Clean("## Summary\n**Bold** text\n* item one\n  * nested\n`code`");
+        checks.Add("industries", "Markdown is cleaned from drafts", cleaned == "Summary\nBold text\n- item one\n  - nested\ncode", cleaned);
+        // gpt-oss writes IDs with non-breaking hyphens and doses with narrow no-break spaces.
+        string typographic = Industries.Clean("Part FB\u20112207, lot L\u20115531: 20\u202Fmg, 1\u00A0200 parts");
+        checks.Add("industries", "typographic hyphens and spaces become plain ones", typographic == "Part FB-2207, lot L-5531: 20 mg, 1 200 parts", typographic);
+        var factory = Industries.Find("manufacturing")!;
+        string[] factoryMissed = Industries.Missing(factory, string.Join("\n", factory.Sections.Select(s => $"{s}: x")) + "\nFB\u20112207, L\u20115531, Die\u00A014");
+        checks.Add("industries", "a draft with typographic IDs passes the check", factoryMissed.Length == 0, string.Join(", ", factoryMissed));
+        checks.Add("industries", "terms match at the start of a word",
+            Industries.Mentions("lacks unit labels", "unit") && Industries.Mentions("no units", "unit") && !Industries.Mentions("an opportunity", "unit")
+            && !Industries.Mentions("please sign", "lease") && Industries.Mentions("(9.3) cap", "9.3") && !Industries.Mentions("19.3", "9.3"));
+        var legal = Industries.Find("legal")!;
+        string signed = Industries.WithFooter(legal, "Changes against the playbook:\n- 9.3\n");
+        checks.Add("industries", "the legal draft always ends with the kit's disclaimer, once",
+            legal.Footer is { } footer && Industries.Mentions(footer, "not legal advice") && signed.EndsWith(footer, StringComparison.Ordinal)
+            && Industries.WithFooter(legal, signed) == signed && Industries.WithFooter(legal, "") == "", signed);
+        checks.Add("industries", "only the legal workflow adds a footer",
+            Industries.All.Where(w => w.Footer is not null).Select(w => w.Id).SequenceEqual(["legal"])
+            && Industries.All.Where(w => w.Footer is null).All(w => Industries.WithFooter(w, "draft") == "draft"));
+        var named = Pitch.Objections.FirstOrDefault(o => o.Question.Contains("Which industries", StringComparison.Ordinal));
+        checks.Add("claims", "the industries answer names every workflow's industry",
+            named is not null && named.Answer.StartsWith("Eight,", StringComparison.Ordinal)
+            && Industries.All.All(w => named.Answer.Contains(w.Industry, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>gpt-oss: the Harmony filter keeps only the final answer, however the stream is cut.</summary>
+    private static void HarmonyChecks(Checks checks)
+    {
+        const string harmony = "<|channel|>analysis<|message|>Think it through.<|end|><|start|>assistant<|channel|>final<|message|>Answer<|return|>";
+        static (string Text, int Hidden) Filter(IEnumerable<string> pieces)
+        {
+            var filter = new Dk.FoundryLocal.HarmonyFilter();
+            var text = new StringBuilder();
+            foreach (string piece in pieces) text.Append(filter.Feed(piece));
+            text.Append(filter.Feed("", true));
+            return (text.ToString(), filter.HiddenChars);
+        }
+        var whole = Filter([harmony]);
+        checks.Add("harmony", "keeps only the final channel", whole.Text == "Answer", whole.Text);
+        checks.Add("harmony", "counts the hidden reasoning", whole.Hidden >= "Think it through.".Length, $"{whole.Hidden}");
+        foreach (int size in new[] { 1, 2, 3, 5, 7 })
+        {
+            var cut = Filter(harmony.Chunk(size).Select(c => new string(c)));
+            checks.Add("harmony", $"markers split into {size}-character chunks", cut.Text == "Answer", cut.Text);
+        }
+        var bare = Filter(["analysis<|message|>Think.<|end|><|start|>assistant<|channel|>final<|message|>Answer<|return|>"]);
+        checks.Add("harmony", "a bare channel name at the start", bare.Text == "Answer", bare.Text);
+        var plain = Filter(["Plain ", "answer, ", "no markers."]);
+        checks.Add("harmony", "plain text passes through", plain.Text == "Plain answer, no markers." && plain.Hidden == 0, plain.Text);
+        var shortPlain = Filter(["Hi."]);
+        checks.Add("harmony", "a short plain answer is released at the end", shortPlain.Text == "Hi.", shortPlain.Text);
+    }
+
+    /// <summary>Memory tiers: the splits follow the NVIDIA app table (S17) and the measured 128 GB unit, plans fit their budgets and match the
+    /// answers worked out by hand (and re-derived by a separate script), and the talk track quotes the computed numbers.</summary>
+    private static void MemoryChecks(Checks checks)
+    {
+        int[] sizes = [24, 32, 48, 64, 128];
+        var most = new Dictionary<int, double> { [24] = 8, [32] = 16, [48] = 32, [64] = 48, [128] = 96 };
+        var usual = new Dictionary<int, double> { [24] = 8, [32] = 14, [48] = 22, [64] = 30, [128] = 62 };
+        // GPU memory the models hold, and the workflow model each split could load with no demo model next to it.
+        var held = new Dictionary<string, double>
+        {
+            ["nvidia-n1x-24"] = 5.64, ["nvidia-n1x-32"] = 11.36, ["nvidia-n1x-32-gpu16"] = 13.74, ["nvidia-n1x-48"] = 17.00, ["nvidia-n1x-48-gpu32"] = 28.36,
+            ["nvidia-n1x-64"] = 28.36, ["nvidia-n1x-64-gpu48"] = 31.01, ["nvidia-n1x-128"] = 31.01, ["nvidia-n1x-128-gpu96"] = 31.01,
+        };
+        var alone = new Dictionary<string, string>
+        {
+            ["nvidia-n1x-24"] = "phi-4-mini@gpu", ["nvidia-n1x-32"] = "qwen2.5-14b@gpu", ["nvidia-n1x-32-gpu16"] = "qwen2.5-14b@gpu",
+            ["nvidia-n1x-48"] = "gpt-oss-20b@gpu", ["nvidia-n1x-48-gpu32"] = "gpt-oss-20b@gpu", ["nvidia-n1x-64"] = "gpt-oss-20b@gpu",
+            ["nvidia-n1x-64-gpu48"] = "gpt-oss-20b@gpu", ["nvidia-n1x-128"] = "gpt-oss-20b@gpu", ["nvidia-n1x-128-gpu96"] = "gpt-oss-20b@gpu",
+        };
+        checks.Add("memory", "five Surface Laptop Ultra memory sizes", MemoryTiers.Ultra.Select(t => t.InstalledGb).SequenceEqual(sizes),
+            string.Join(",", MemoryTiers.Ultra.Select(t => t.InstalledGb)));
+        checks.Add("memory", "a 14B-class model needs 11.36 GB on the GPU, KV cache included", MemoryTiers.RoomCost() == 11.36, $"{MemoryTiers.RoomCost()}");
+        var gpuAnswer = Pitch.Objections.FirstOrDefault(o => o.Question.Contains("memory can the GPU use", StringComparison.Ordinal))?.Answer ?? "";
+        foreach (var t in MemoryTiers.Ultra)
+        {
+            var top = t.Maximum ?? t.Default;
+            checks.Add("memory", $"{t.InstalledGb} GB: the most for the GPU matches the NVIDIA app",
+                most.TryGetValue(t.InstalledGb, out double max) && Math.Abs(top.GpuMemoryGb - max) < 0.01, MemoryTiers.Gb(top.GpuMemoryGb));
+            checks.Add("memory", $"{t.InstalledGb} GB: the default split matches the NVIDIA app",
+                usual.TryGetValue(t.InstalledGb, out double def) && Math.Abs(t.Default.GpuMemoryGb - def) <= 0.5, MemoryTiers.Gb(t.Default.GpuMemoryGb));
+            checks.Add("memory", $"{t.InstalledGb} GB: the talk track quotes the most for the GPU",
+                gpuAnswer.Contains($"{MemoryTiers.Gb(top.GpuMemoryGb)} on {t.InstalledGb} GB", StringComparison.Ordinal));
+            checks.Add("memory", $"{t.InstalledGb} GB: marked measured only when measured", t.Measured == (t.InstalledGb == 128));
+            foreach (var s in t.Splits)
+            {
+                var sample = SimulatedDevices.Find(s.ProfileId)!;
+                var hw = sample.Hardware;
+                checks.Add("memory", $"{s.ProfileId} has {t.InstalledGb} GB installed", hw.Profile.Memory.Tier == t.InstalledGb, $"{hw.Profile.Memory.Tier}");
+                checks.Add("memory", $"{s.ProfileId} leaves Windows at least {MemoryTiers.WindowsKeepsGb:0} GB",
+                    t.InstalledGb - s.GpuMemoryGb >= MemoryTiers.WindowsKeepsGb - 0.01, MemoryTiers.Gb(t.InstalledGb - s.GpuMemoryGb));
+                checks.Add("memory", $"{s.ProfileId} Windows sees about {MemoryTiers.WindowsReservedGb} GB less than it is left",
+                    Math.Abs(t.InstalledGb - s.GpuMemoryGb - s.WindowsGb - MemoryTiers.WindowsReservedGb) <= 0.1, $"{s.WindowsGb}");
+                checks.Add("memory", $"{s.ProfileId} models fit the GPU budget", s.GpuBudgetGb > 0 && s.GpuHeldGb <= s.GpuBudgetGb + 0.01,
+                    $"{s.GpuHeldGb} of {s.GpuBudgetGb}");
+                checks.Add("memory", $"{s.ProfileId} models hold {held.GetValueOrDefault(s.ProfileId):0.00} GB of GPU memory",
+                    held.TryGetValue(s.ProfileId, out double h) && Math.Abs(s.GpuHeldGb - h) < 0.005, $"{s.GpuHeldGb}");
+                checks.Add("memory", $"{s.ProfileId} code generation as worked out by hand",
+                    (s.Code?.Key ?? "-") == (sample.CodeModel ?? "-") && (s.Code is null || s.Code.Lane == "gpu"), s.Code?.Key ?? "-");
+                checks.Add("memory", $"{s.ProfileId} industry workflows as worked out by hand", (s.Industry?.Key ?? "-") == (sample.IndustryModel ?? "-"), s.Industry?.Key ?? "-");
+                checks.Add("memory", $"{s.ProfileId} biggest workflow model on its own", s.IndustryAlone?.Key == alone.GetValueOrDefault(s.ProfileId), s.IndustryAlone?.Key ?? "-");
+                int room = s.ProfileId switch { "nvidia-n1x-64-gpu48" => 1, "nvidia-n1x-128" => 2, "nvidia-n1x-128-gpu96" => 5, _ => 0 };
+                checks.Add("memory", $"{s.ProfileId} room for {room} more 14B-class models", s.RoomFor14B == room, $"{s.RoomFor14B}");
+            }
+        }
+
+        var tops = new Dictionary<string, double>
+        {
+            ["snapdragon-x2-plus-16"] = 80, ["snapdragon-x2-plus-24"] = 80, ["snapdragon-x2-elite-64"] = 80,
+            ["intel-series-3-8"] = 47, ["intel-series-3-24"] = 47, ["intel-series-3-64"] = 50,
+        };
+        checks.Add("memory", "six Intel and Snapdragon Surfaces", MemoryTiers.Npu.Count == tops.Count && MemoryTiers.Npu.All(n => tops.ContainsKey(n.ProfileId)));
+        foreach (var n in MemoryTiers.Npu)
+        {
+            var sample = SimulatedDevices.Find(n.ProfileId)!;
+            checks.Add("memory", $"{n.ProfileId} NPU TOPS match its spec sheet", tops.TryGetValue(n.ProfileId, out double rated) && n.NpuTops == rated, $"{n.NpuTops}");
+            checks.Add("memory", $"{n.ProfileId} cites its spec sheet and the 16 GB rule",
+                MemoryTiers.NpuSources.TryGetValue(n.ProfileId, out var ids) && ids.Length >= 2 && ids.Contains("S5"));
+            checks.Add("memory", $"{n.ProfileId} is Copilot+ class only with {MemoryTiers.CopilotPlusMinGb:0} GB or more",
+                n.CopilotPlusClass == (n.InstalledGb >= MemoryTiers.CopilotPlusMinGb), $"{n.InstalledGb} GB");
+            checks.Add("memory", $"{n.ProfileId} card plans as worked out by hand",
+                (n.Npu?.Key ?? "-") == (sample.NpuModel ?? "-") && (n.Draft?.Key ?? "-") == (sample.DraftModel ?? "-")
+                && (n.Industry?.Key ?? "-") == (sample.IndustryModel ?? "-"), n.Runs);
+            checks.Add("memory", $"{n.ProfileId} says where the industry workflows run, or why not",
+                n.Draft is not null && n.Runs.Contains(n.Industry is null ? "The industry workflows need " : "industry workflows", StringComparison.Ordinal), n.Runs);
+        }
+
+        // The talk track's code, gpt-oss and NPU answers say what the computed headlines say.
+        var headlines = MemoryTiers.Headlines().ToList();
+        checks.Add("memory", "five computed headlines", headlines.Count == 5, string.Join(" | ", headlines));
+        checks.Add("claims", "code generation from 32 GB, and why not at 24 GB",
+            MemoryTiers.CodeFromGb == 32 && headlines.Any(h => h.Contains(" from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model.", StringComparison.Ordinal)),
+            headlines.FirstOrDefault() ?? "");
+        const string after = "next to the code and drafting models ";
+        string? gptLine = headlines.FirstOrDefault(h => h.Contains("runs the industry workflows " + after, StringComparison.Ordinal));
+        string ways = gptLine is null ? "" : gptLine[(gptLine.IndexOf(after, StringComparison.Ordinal) + after.Length)..].TrimEnd('.');
+        checks.Add("claims", "the gpt-oss answer matches the computed tiers",
+            ways == "from 64 GB with the NVIDIA app maximum, or at 128 GB by default"
+            && Pitch.Objections.Any(o => o.Answer.Contains(after + ways + ".", StringComparison.Ordinal)), ways);
+
+        var families = MemoryTiers.NpuFamilies;
+        string all = string.Join(" | ", families.Select(f => $"{f.Short}: {f.Everyday.Key} from {f.FromGb} GB, workflows {f.Industry?.Key ?? "-"} from {f.IndustryFromGb} GB"));
+        checks.Add("memory", "Intel: Phi-4 mini on the NPU from 16 GB, shared by the workflows",
+            families.FirstOrDefault(f => f.Short == "Intel") is { FromGb: 16, IndustryFromGb: 16, Shared: true } intel && intel.Everyday.Key == "phi-4-mini@npu", all);
+        checks.Add("memory", "Snapdragon: Phi-3.5 mini on the NPU from 16 GB, the workflows on Phi-4 mini on the GPU from 24 GB",
+            families.FirstOrDefault(f => f.Short == "Snapdragon") is { FromGb: 16, IndustryFromGb: 24 } snapdragon
+            && snapdragon.Everyday.Key == "phi-3.5-mini@npu" && snapdragon.Industry?.Key == "phi-4-mini@gpu", all);
+        var npuAnswer = Pitch.Objections.FirstOrDefault(o => o.Question.Contains("Intel and Snapdragon", StringComparison.Ordinal))?.Answer ?? "";
+        checks.Add("claims", "the Intel and Snapdragon answer matches the computed tiers",
+            families.Count == 2 && families.All(f => npuAnswer.Contains(f.TalkTrack, StringComparison.Ordinal) && headlines.Contains(f.Headline))
+            && npuAnswer.Contains($"With {families.Min(f => f.FromGb)} GB or more, the kit runs ", StringComparison.Ordinal), npuAnswer);
+
+        // "Show them on ...": every Surface the line names runs the industry workflows (each family's Copilot+ class samples from the size it
+        // names, and every Ultra memory size at the NVIDIA app's default split).
+        var misses = families.Where(f => f.Industry is not null)
+            .SelectMany(f => SimulatedDevices.Profiles.Where(s => s.Id.StartsWith(MemoryTiers.NpuChips.First(c => c.Short == f.Short).Prefix, StringComparison.Ordinal)
+                && !s.Hardware.IsEmulated && s.Hardware.Profile.PcClass == "copilot-plus" && s.Hardware.Profile.Memory.Tier >= f.IndustryFromGb))
+            .Where(s => RoleCatalog.Expected(s.Hardware.Profile, RoleCatalog.PlanOrder).GetValueOrDefault("industry") is null).Select(s => s.Id)
+            .Concat(MemoryTiers.Ultra.Where(t => t.Default.Industry is null).Select(t => t.Default.ProfileId)).ToList();
+        string runOn = MemoryTiers.WorkflowsRunOn();
+        checks.Add("claims", "every Surface the 'show them on' line names runs the industry workflows",
+            misses.Count == 0 && runOn.StartsWith("Surface Laptop Ultra with the NVIDIA app's default split, or a Surface with ", StringComparison.Ordinal),
+            string.Join(",", misses) + " | " + runOn);
+
+        // Every model a role can take has a KV shape, so its plan counts the KV cache.
+        var catalog = Dk.Catalog.Default;
+        var shapeless = RoleCatalog.NpuModels.Concat(RoleCatalog.CodeModels).Concat(RoleCatalog.DraftModels).Concat(RoleCatalog.IndustryModels)
+            .Append(RoleCatalog.IndustrySmallest).Append(RoleCatalog.DraftFallback).Distinct()
+            .Where(a => catalog.Models.GetValueOrDefault(a)?.Kv is null).ToList();
+        checks.Add("memory", "every model a role can take has a KV shape", shapeless.Count == 0, string.Join(",", shapeless));
+    }
+
+    /// <summary>Context windows: every prompt fits the smallest window the kit gives a model, and the cap the runtime writes into a build's
+    /// genai_config.json for one load is the planned one and is put back exactly.</summary>
+    private static void WindowChecks(Checks checks)
+    {
+        var catalog = Dk.Catalog.Default;
+        var rule = catalog.KvCache;
+
+        // About 3 characters a token (English prose runs nearer 4), 150 tokens for the chat template, and the whole answer budget.
+        static int Tokens(int chars) => (chars + 2) / 3 + 150;
+        long least = rule.MinWindow;
+        foreach (var d in Demos.All)
+        {
+            int need = Tokens(d.System.Length + Demos.MaxInputChars) + d.MaxTokens;
+            checks.Add("windows", $"{d.Id} fits a {least}-token window with the input box full", need <= least, $"{need}");
+            checks.Add("windows", $"{d.Id} presets fit the input box", d.Presets.All(p => p.Text.Length <= Demos.MaxInputChars));
+        }
+        foreach (var w in Industries.All)
+        {
+            int need = Tokens(IndustryRunner.ReasoningLow.Length + w.System.Length + Demos.MaxInputChars) + w.MaxTokens;
+            checks.Add("windows", $"{w.Id} fits a {least}-token window with the input box full", need <= least, $"{need}");
+            checks.Add("windows", $"{w.Id} sample fits the input box", w.Preset.Text.Length <= Demos.MaxInputChars, $"{w.Preset.Text.Length}");
+        }
+        // A model that thinks first (gpt-oss) runs on the GPU, or on the CPU when a test forces that lane: the smaller window of the two.
+        var thinkers = RoleCatalog.IndustryModels.Select(a => catalog.Models.GetValueOrDefault(a)).Where(m => m is { Thinks: true }).ToList();
+        long thinkWindow = thinkers.SelectMany(m => new[] { "gpu", "cpu" }.Select(lane => catalog.KvFor(m, lane)?.Window ?? 0)).DefaultIfEmpty(long.MaxValue).Min();
+        int longest = Industries.All.Max(w => Tokens(IndustryRunner.ReasoningLow.Length + w.System.Length + Demos.MaxInputChars) + w.MaxTokens) + Industries.ThinkingAllowance;
+        checks.Add("windows", "a model that thinks first has room for the longest workflow and its thinking", longest <= thinkWindow, $"{longest} of {thinkWindow}");
+
+        // A build shaped like Foundry Local's Phi-4 mini (32 layers, 8 KV heads of 128, a 128K window), in a scratch folder.
+        string root = Path.Combine(Path.GetTempPath(), "saleskit-window-check-" + Guid.NewGuid().ToString("N"));
+        static string Config(long window, bool share, int layers = 32, int kvHeads = 8, int headSize = 128) => $$"""
+            {
+              "model": {
+                "context_length": {{window}},
+                "decoder": { "head_size": {{headSize}}, "hidden_size": 3072, "num_attention_heads": 24, "num_hidden_layers": {{layers}}, "num_key_value_heads": {{kvHeads}} },
+                "type": "phi3"
+              },
+              "search": { "do_sample": false, "max_length": {{window}}, "past_present_share_buffer": {{(share ? "true" : "false")}} }
+            }
+            """;
+        string Build(string name, string json)
+        {
+            string folder = Path.Combine(root, name, "v1");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "genai_config.json"), json);
+            return Path.Combine(root, name);
+        }
+        static long? Max(string config) =>
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(config))?["search"]?["max_length"]?.GetValue<long>();
+        try
+        {
+            string original = Config(131072, share: true);
+            string phi = Build("phi", original);
+            string config = Dk.FoundryLocal.ModelWindow.ConfigPath(phi) ?? "";
+            var gpu = Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "gpu");
+            long planned = catalog.KvFor(catalog.Models["phi-4-mini"], "gpu")?.Window ?? -1;
+            checks.Add("windows", "the GPU cap is the window the plan counts", gpu?.Window == planned && Max(config) == planned && planned == 8192, $"{gpu?.Window}, plan {planned}");
+            checks.Add("windows", "the build's own file is kept while capped",
+                File.Exists(config + Dk.FoundryLocal.ModelWindow.OriginalSuffix) && Dk.FoundryLocal.ModelWindow.FromConfig(config) == 131072);
+            var again = Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "gpu");
+            checks.Add("windows", "capping twice keeps the build's own file", again?.Window == 8192
+                && File.ReadAllText(config + Dk.FoundryLocal.ModelWindow.OriginalSuffix) == original);
+            var cpu = Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "cpu");
+            checks.Add("windows", "the CPU cap starts from the build's own window (32-bit cache: 4K)",
+                cpu?.Window == 4096 && Max(config) == 4096 && catalog.KvFor(catalog.Models["phi-4-mini"], "cpu")?.Window == 4096, $"{cpu?.Window}");
+            checks.Add("windows", "putting it back restores the build's own file exactly",
+                cpu?.Restore() == true && File.ReadAllText(config) == original && !File.Exists(config + Dk.FoundryLocal.ModelWindow.OriginalSuffix)
+                && !Dk.FoundryLocal.ModelWindow.Restore(config));
+            checks.Add("windows", "NPU builds are never touched",
+                Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "npu") is null && File.ReadAllText(config) == original);
+
+            string unshared = Config(131072, share: false);
+            string dynamic = Build("dynamic", unshared);
+            checks.Add("windows", "a build without a shared KV buffer keeps its window",
+                Dk.FoundryLocal.ModelWindow.Cap(dynamic, rule, "gpu") is null
+                && File.ReadAllText(Dk.FoundryLocal.ModelWindow.ConfigPath(dynamic)!) == unshared);
+            string small = Config(4096, share: true);
+            string fits = Build("small", small);
+            checks.Add("windows", "a build that already asks for a small window keeps it",
+                Dk.FoundryLocal.ModelWindow.Cap(fits, rule, "gpu") is null && File.ReadAllText(Dk.FoundryLocal.ModelWindow.ConfigPath(fits)!) == small);
+            // gpt-oss 20B: 24 layers, 8 KV heads of 64; its cache at 16K is 0.75 GB, so it keeps the full 16K.
+            string oss = Build("oss", Config(131072, share: true, layers: 24, kvHeads: 8, headSize: 64));
+            checks.Add("windows", "gpt-oss 20B gets 16K on the GPU, as planned",
+                Dk.FoundryLocal.ModelWindow.Cap(oss, rule, "gpu")?.Window == 16384 && catalog.KvFor(catalog.Models["gpt-oss-20b"], "gpu")?.Window == 16384);
+
+            Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "gpu");
+            var restored = Dk.FoundryLocal.ModelWindow.RestoreAll([root]);
+            checks.Add("windows", "a left-over cap is put back at start-up",
+                restored.Count == 2 && File.ReadAllText(config) == original
+                && Directory.EnumerateFiles(root, "*" + Dk.FoundryLocal.ModelWindow.OriginalSuffix, SearchOption.AllDirectories).Any() == false,
+                string.Join(", ", restored.Select(Path.GetFileName)));
+        }
+        catch (Exception exception) { checks.Add("windows", "window cap checks ran", false, exception.Message); }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static int SelfTest(AppOptions options)
@@ -304,7 +645,7 @@ internal static class Headless
             return 2;
         }
         using var awake = new KeepAwake();
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(options.AllowDownload ? 90 : 20));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(options.AllowDownload ? 90 : 30));
         var a = Tiers.Assess(HardwareProbe.Probe());
         Console.WriteLine(Describe(a));
         if (options.Lane is not null) Console.WriteLine($"Test mode: every model runs on the {options.Lane.ToUpperInvariant()} (--lane {options.Lane}).");
@@ -377,6 +718,40 @@ internal static class Headless
                         runs.Add(new JsonObject { ["demo"] = spec.Id.ToString(), ["preset"] = preset.Title, ["ok"] = false, ["error"] = exception.Message });
                         Console.WriteLine($"FAIL {spec.Title} / {preset.Title}: {Format.FirstLine(exception.Message)}");
                     }
+                }
+            }
+            foreach (var w in Industries.All)
+            {
+                if (engine.Role(IndustryRunner.Role) is null)
+                {
+                    string why = a.Industry is null ? "No model big enough for the industry workflows fits this PC." : engine.Problem(IndustryRunner.Role) ?? "The industry model is not loaded.";
+                    runs.Add(new JsonObject { ["workflow"] = w.Id, ["skipped"] = true, ["reason"] = why });
+                    Console.WriteLine($"SKIP {w.Industry} / {w.Title}: {why}");
+                    continue;
+                }
+                try
+                {
+                    var run = await IndustryRunner.RunAsync(engine, w, w.Preset.Text, true, null, cts.Token);
+                    // A draft that leaves out a key detail tells the seller to run it again, so the test does that once too.
+                    IndustryRun? first = null;
+                    if (!run.Ok && run.Missing.Length > 0)
+                        (first, run) = (run, await IndustryRunner.RunAsync(engine, w, w.Preset.Text, true, null, cts.Token));
+                    bool leaked = run.Text.Contains("<|", StringComparison.Ordinal);
+                    var node = run.Describe();
+                    node["leakedMarkers"] = leaked;
+                    if (first is not null) node["firstTry"] = first.Describe();
+                    runs.Add(node);
+                    bool ok = run.Ok && !leaked;
+                    if (!ok) failed++;
+                    Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {w.Industry} / {w.Title}: {run.Result?.Summary}" +
+                        (first is null ? "" : $" (second try; the first missed: {string.Join(", ", first.Missing)})") +
+                        (run.Ok ? "" : " " + run.Note) + (leaked ? " Harmony markers reached the draft." : ""));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failed++;
+                    runs.Add(new JsonObject { ["workflow"] = w.Id, ["ok"] = false, ["error"] = exception.Message });
+                    Console.WriteLine($"FAIL {w.Industry} / {w.Title}: {Format.FirstLine(exception.Message)}");
                 }
             }
         }

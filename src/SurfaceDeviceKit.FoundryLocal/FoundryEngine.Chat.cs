@@ -20,6 +20,11 @@ public sealed partial class FoundryEngine
         if (!model.Choice.IsChat) throw new InvalidOperationException($"{model.Label} is a {model.Choice.Task} model, so it does not take chat prompts.");
         await _generationGate.WaitAsync(ct);
         try { return await GenerateCoreAsync(model, system, prompt, options ?? new GenOptions(), onText, ct); }
+        catch (ModelOutputException exception) when (exception.Detail is not null)
+        {
+            Log($"{model.Id}: {exception.Message} {exception.Detail}");
+            throw;
+        }
         finally { _generationGate.Release(); }
     }
 
@@ -52,35 +57,59 @@ public sealed partial class FoundryEngine
         request.AddItem(MessageItem.User(prompt));
         session.SetStreaming(true);
         var search = new SearchOptions { MaxOutputTokens = options.MaxTokens, Temperature = options.Temperature ?? 0.2f, TopP = 1.0f };
-        // AdditionalOptions must not be assigned at all (not even null) when there is no guidance: the runtime rejects a null dictionary.
-        session.SetOptions(options.GuidanceType is { Length: > 0 } guidanceType && options.GuidanceData is { Length: > 0 } guidanceData
-            ? new RequestOptions { Search = search, AdditionalOptions = new Dictionary<string, string> { ["guidance_type"] = guidanceType, ["guidance_data"] = guidanceData } }
-            : new RequestOptions { Search = search });
+        var extra = new Dictionary<string, string>();
+        if (options.GuidanceType is { Length: > 0 } guidanceType && options.GuidanceData is { Length: > 0 } guidanceData)
+        {
+            extra["guidance_type"] = guidanceType;
+            extra["guidance_data"] = guidanceData;
+        }
+        if (options.ReasoningEffort is { Length: > 0 } effort)
+            extra["chat_template_kwargs"] = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { ["reasoning_effort"] = effort });
+        // AdditionalOptions must not be assigned at all (not even null) when there are none: the runtime rejects a null dictionary.
+        session.SetOptions(extra.Count > 0 ? new RequestOptions { Search = search, AdditionalOptions = extra } : new RequestOptions { Search = search });
 
         var clock = Stopwatch.StartNew();
         double firstAny = -1;
-        int chunks = 0;
+        // First generated token of any kind. Reasoning models think (hidden) before they answer, and the runtime's token count
+        // includes that thinking, so the decode rate is timed from here rather than from the first visible word.
+        double firstGenerated = -1;
+        int chunks = 0, reasoningChunks = 0;
         var text = new StringBuilder();
         bool cancelled = false;
         TokenUsage? usage = null;
+        var harmony = UsesHarmony(model) ? new HarmonyFilter() : null;
+        void Show(string piece)
+        {
+            if (piece.Length == 0) return;
+            if (firstAny < 0) firstAny = clock.Elapsed.TotalSeconds;
+            text.Append(piece);
+            onText?.Invoke(piece);
+        }
         try
         {
             var stream = session.ProcessStreamingRequestAsync(request, ct);
             await foreach (var item in stream.WithCancellation(ct))
             {
+                if (item is TextItem { Type: TextItemType.Reasoning } thought)
+                {
+                    if (string.IsNullOrEmpty(thought.Text)) continue;
+                    if (firstGenerated < 0) firstGenerated = clock.Elapsed.TotalSeconds;
+                    chunks++;
+                    reasoningChunks++;
+                    continue;
+                }
                 string piece = item switch
                 {
-                    TextItem t when t.Type == TextItemType.Reasoning => "",
                     TextItem t => t.Text ?? "",
                     MessageItem m when m.IsSimpleText() => m.GetSimpleText(),
                     _ => "",
                 };
                 if (piece.Length == 0) continue;
-                if (firstAny < 0) firstAny = clock.Elapsed.TotalSeconds;
+                if (firstGenerated < 0) firstGenerated = clock.Elapsed.TotalSeconds;
                 chunks++;
-                text.Append(piece);
-                onText?.Invoke(piece);
+                Show(harmony is null ? piece : harmony.Feed(piece));
             }
+            if (harmony is not null) Show(harmony.Feed("", final: true));
             try
             {
                 using var final = await stream.FinalResponse;
@@ -96,8 +125,17 @@ public sealed partial class FoundryEngine
         int tokens = measured ? usage!.CompletionTokens : chunks;
         string answer = text.ToString().Trim();
         if (!cancelled && answer.Length == 0 && !options.AllowEmpty)
-            throw new ModelOutputException($"{model.Label} returned no answer. Run it again.");
+        {
+            string detail = $"({tokens} of {options.MaxTokens} tokens{(measured ? "" : " (chunks)")} in {total:0.0} s; {reasoningChunks} reasoning chunks; " +
+                $"{harmony?.HiddenChars ?? 0} hidden Harmony characters; reasoning effort {options.ReasoningEffort ?? "default"})";
+            throw new ModelOutputException(tokens >= options.MaxTokens
+                ? $"{model.Label} used its whole token limit thinking and gave no answer. Run it again."
+                : $"{model.Label} returned no answer. Run it again.", detail);
+        }
         return new GenerationResult(answer, firstAny < 0 ? total : firstAny, total, tokens, measured, cancelled,
-            model.Label, model.Ep, model.Device, firstAny >= 0 ? total - firstAny : 0);
+            model.Label, model.Ep, model.Device, firstGenerated >= 0 ? total - firstGenerated : 0);
     }
+
+    /// <summary>gpt-oss models write in Harmony channels, which the runtime may stream as plain text.</summary>
+    public static bool UsesHarmony(LoadedModel model) => model.Choice.Alias.StartsWith("gpt-oss", StringComparison.OrdinalIgnoreCase);
 }

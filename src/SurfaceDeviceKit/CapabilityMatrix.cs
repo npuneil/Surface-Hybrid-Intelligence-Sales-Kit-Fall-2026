@@ -75,7 +75,8 @@ public static class CapabilityMatrix
 
         double need = catalog.Workloads["chat"].Candidates
             .Where(catalog.Models.ContainsKey).Select(a => catalog.Models[a]).Where(m => catalog.ModelClasses.Rank(m.Class) >= large)
-            .Select(m => m.SizeFor("gpu")).Where(s => s is not null).Select(s => catalog.LoadCost(s!.Value.Gb)).DefaultIfEmpty(0).Min();
+            .Select(m => (Model: m, Size: m.SizeFor("gpu"))).Where(x => x.Size is not null)
+            .Select(x => catalog.LoadCost(x.Model, "gpu", x.Size!.Value.Gb)).DefaultIfEmpty(0).Min();
         double best = p.Lanes.Where(l => l.Available).Select(l => l.BudgetGb).DefaultIfEmpty(0).Max();
         return new Capability("large-models", "workload", "Large models (12B and up)", Unavailable, "",
             $"A 12B-class model needs about {need:0.0} GB on a GPU. The best lane here has {best:0.0} GB, so the plan stays with smaller models.", "estimated");

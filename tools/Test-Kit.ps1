@@ -1,17 +1,19 @@
 <#
 .SYNOPSIS
-    Checks the Surface Hybrid Intelligence Sales Kit on this PC before a customer meeting.
+    Checks the Surface Hybrid Intelligence - Sales Kit Fall 2026 on this PC before a customer meeting.
 
 .DESCRIPTION
-    1. Self-test: tiers, demo availability, router and redaction rules, and talk-track sources (no models needed).
+    1. Self-test: tiers, demo availability, router and redaction rules, industry workflows, memory tiers and talk-track sources
+       (no models needed).
     2. Probe: what the kit reads from this PC, which demos it opens, and whether this copy is the package made for this PC.
-    3. -Live: loads the models this PC needs and runs every open demo once, measured, and reports where each model really
-       ran against the plan (downloads only with -AllowDownload).
+    3. -Live: loads the models this PC needs and runs every open demo and industry workflow once, measured, and reports where each
+       model really ran against the plan (downloads only with -AllowDownload). An industry draft that misses a key detail is run
+       once more, as the app tells a seller to.
     4. -Screenshots: opens the app for this PC and every sample device (or just -Profiles) without taking focus, checks each
-       page through UI Automation and saves screenshots. Add -RunDemos to run this PC's demos through the UI as well.
+       page through UI Automation and saves screenshots. Add -RunDemos to run this PC's demos and industry workflows through the UI as well.
     5. -Share: writes summary.txt and zips everything to the Desktop, ready to send back.
 
-    Reports and screenshots go to -Out (default: %LOCALAPPDATA%\SurfaceSalesKit\checks\<time>). Exit 0 when all pass.
+    Reports and screenshots go to -Out (default: %LOCALAPPDATA%\SurfaceSalesKitFall2026\checks\<time>). Exit 0 when all pass.
     Test-ThisPC.cmd in each package runs: -Live -AllowDownload -Screenshots -RunDemos -Profiles this-pc -Share.
 
 .EXAMPLE
@@ -34,20 +36,20 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Find-KitExe {
-    $nearby = Join-Path $PSScriptRoot 'SurfaceSalesKit.exe'
+    $nearby = Join-Path $PSScriptRoot 'SurfaceSalesKitFall2026.exe'
     if (Test-Path $nearby) { return $nearby }
     $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     $rid = if ($arch -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
     $platform = if ($arch -eq 'ARM64') { 'ARM64' } else { 'x64' }
     $root = Split-Path $PSScriptRoot -Parent
     # A developer build first: it passes the package check on any PC, while dist holds one package per silicon family.
-    $candidates = @(Join-Path $root "src\SalesKit\bin\$platform\Release\net10.0-windows10.0.26100.0\$rid\SurfaceSalesKit.exe")
-    $candidates += @(Get-ChildItem (Join-Path $root 'dist') -Directory -Filter "SurfaceSalesKit-*-$($rid.Substring(4))" -ErrorAction SilentlyContinue |
-            ForEach-Object { Join-Path $_.FullName 'SurfaceSalesKit.exe' })
+    $candidates = @(Join-Path $root "src\SalesKit\bin\$platform\Release\net10.0-windows10.0.26100.0\$rid\SurfaceSalesKitFall2026.exe")
+    $candidates += @(Get-ChildItem (Join-Path $root 'dist') -Directory -Filter "SurfaceSalesKitFall2026-*-$($rid.Substring(4))" -ErrorAction SilentlyContinue |
+            ForEach-Object { Join-Path $_.FullName 'SurfaceSalesKitFall2026.exe' })
     foreach ($candidate in $candidates) {
         if (Test-Path $candidate) { return $candidate }
     }
-    throw 'SurfaceSalesKit.exe not found. Run tools\Build-Kit.ps1 first, or pass -Exe.'
+    throw 'SurfaceSalesKitFall2026.exe not found. Run tools\Build-Kit.ps1 first, or pass -Exe.'
 }
 
 function Invoke-Kit([string[]]$arguments, [int]$timeoutSeconds) {
@@ -73,7 +75,7 @@ function Add-Result([string]$name, [bool]$ok, [string]$detail) {
 try {
     if (-not $Exe) { $Exe = Find-KitExe }
     $Exe = (Resolve-Path $Exe).Path
-    if (-not $Out) { $Out = Join-Path $env:LOCALAPPDATA ("SurfaceSalesKit\checks\" + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+    if (-not $Out) { $Out = Join-Path $env:LOCALAPPDATA ("SurfaceSalesKitFall2026\checks\" + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
     New-Item -ItemType Directory -Force -Path $Out | Out-Null
     Write-Host "Kit: $Exe"
     Write-Host "Reports: $Out`n"
@@ -113,7 +115,9 @@ try {
             $passed = @($runs | Where-Object { $_.ok -eq $true }).Count
             $failedRuns = @($runs | Where-Object { $_.ok -eq $false }).Count
             $skipped = @($runs | Where-Object { $_.skipped }).Count
-            $detail = "$passed passed, $failedRuns failed, $skipped skipped (greyed on this PC) in $($l.seconds) s"
+            # An industry draft that missed a detail is run once more, as the app tells a seller to.
+            $second = @($runs | Where-Object { $_.ok -eq $true -and $_.firstTry }).Count
+            $detail = "$passed passed$(if ($second) { " ($second on the second try)" }), $failedRuns failed, $skipped skipped (greyed on this PC) in $($l.seconds) s"
         }
         Add-Result 'Live demos' ($code -eq 0) $detail
         if ($code -ne -1 -and (Test-Path $report)) {
@@ -153,7 +157,7 @@ try {
     if ($Share) {
         $model = if ($probe) { "$($probe.assessment.hardware.model)" } else { 'unknown PC' }
         $lines = @(
-            "Surface Hybrid Intelligence Sales Kit check, $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+            "Surface Hybrid Intelligence - Sales Kit Fall 2026 check, $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
             "PC:       $model"
             "Class:    $(if ($probe) { "$($probe.assessment.class) ($($probe.assessment.deviceClass))" })"
             "Package:  $(if ($probe) { "$($probe.packageInfo.name) (this PC takes $($probe.packageInfo.recommended))" })"
@@ -162,19 +166,19 @@ try {
             ''
         ) + @($results | ForEach-Object { "{0}  {1,-28} {2}" -f $(if ($_.Ok) { 'PASS' } else { 'FAIL' }), $_.Check, $_.Detail }) + @('', $verdict)
         [IO.File]::WriteAllLines((Join-Path $Out 'summary.txt'), [string[]]$lines)
-        $logs = Join-Path $env:LOCALAPPDATA 'SurfaceSalesKit\logs'
+        $logs = Join-Path $env:LOCALAPPDATA 'SurfaceSalesKitFall2026\logs'
         if (Test-Path $logs) {
             New-Item -ItemType Directory -Force -Path (Join-Path $Out 'logs') | Out-Null
             Get-ChildItem $logs -File | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-1) } | Copy-Item -Destination (Join-Path $Out 'logs') -Force
         }
         $safe = ($model -replace '[^A-Za-z0-9]+', '-').Trim('-')
-        $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) ("SurfaceSalesKit-results-$safe-" + (Get-Date -Format 'yyyyMMdd-HHmm') + '.zip')
+        $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) ("SurfaceSalesKitFall2026-results-$safe-" + (Get-Date -Format 'yyyyMMdd-HHmm') + '.zip')
         Compress-Archive -Path (Join-Path $Out '*') -DestinationPath $zip -Force
         Write-Host "`nResults saved to $zip (send this file back)."
     }
     Write-Host ''
     if ($failed -eq 0) { Write-Host $verdict -ForegroundColor Green; exit 0 }
-    Write-Host "$verdict Logs: %LOCALAPPDATA%\SurfaceSalesKit\logs" -ForegroundColor Red
+    Write-Host "$verdict Logs: %LOCALAPPDATA%\SurfaceSalesKitFall2026\logs" -ForegroundColor Red
     exit 1
 }
 catch {

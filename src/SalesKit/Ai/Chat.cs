@@ -7,6 +7,8 @@ internal sealed record GenOptions
     public int MaxTokens { get; init; } = 400;
     public float? Temperature { get; init; }
     public bool AllowEmpty { get; init; }
+    /// <summary>For reasoning models whose chat template takes it (gpt-oss): "low", "medium" or "high".</summary>
+    public string? ReasoningEffort { get; init; }
 }
 
 /// <summary>Everything measured about one generation. Tokens come from the runtime's usage report when it provides one.</summary>
@@ -18,7 +20,7 @@ internal sealed record GenerationResult(
     public double TokensPerSecond => OutputTokens > 1 && DecodeSeconds > 0.05 ? (OutputTokens - 1) / DecodeSeconds : 0;
 
     public string Summary =>
-        $"{ModelLabel} on the {LoadedModel.DeviceWord(Device)} ({Ep}) · first words in {Format.Seconds(FirstTokenSeconds)} · {(TokensMeasured ? "" : "≈")}{OutputTokens} tokens · {Format.Rate(TokensPerSecond)}";
+        $"{ModelLabel} on {LoadedModel.OnChip(Device, Ep)} · first words in {Format.Seconds(FirstTokenSeconds)} · {(TokensMeasured ? "" : "≈")}{OutputTokens} tokens · {Format.Rate(TokensPerSecond)}";
 
     internal JsonObject Describe() => new()
     {
@@ -39,7 +41,7 @@ internal static class Chat
         try
         {
             var r = await engine.Foundry.GenerateAsync(model.Inner, system, prompt,
-                new Fl.GenOptions { MaxTokens = options.MaxTokens, Temperature = options.Temperature, AllowEmpty = options.AllowEmpty }, onText, ct);
+                new Fl.GenOptions { MaxTokens = options.MaxTokens, Temperature = options.Temperature, AllowEmpty = options.AllowEmpty, ReasoningEffort = options.ReasoningEffort }, onText, ct);
             return new GenerationResult(r.Text, r.FirstTokenSeconds, r.TotalSeconds, r.OutputTokens, r.TokensMeasured, r.Cancelled,
                 r.ModelLabel, r.Ep, r.Device, r.DecodeSeconds);
         }

@@ -20,7 +20,8 @@ internal sealed class RoleStatus(string role)
 
 /// <summary>
 /// The kit: reads the Surface it runs on, shows the tiers it can demo (greying the rest, with the Surface that runs them),
-/// loads the local models those demos need and runs them live. Three pages: Your Surface, Live demos, Talk track.
+/// loads the local models those demos need and runs them live. Five pages: Your Surface, Live demos, Industries (eight workflows
+/// run live), Memory tiers (what each Surface Laptop Ultra memory size and split runs, and Intel and Snapdragon Surfaces), Talk track.
 /// </summary>
 internal sealed partial class MainWindow : Window
 {
@@ -130,6 +131,8 @@ internal sealed partial class MainWindow : Window
         _nav.PaneFooter = new Border { Margin = new Thickness(12, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center, Child = Id(_engineText, "engine-status") };
         AddNav("device", "Your Surface", "\uE7F8");
         AddNav("demos", "Live demos", "\uE768");
+        AddNav("industries", "Industries", "\uE821");
+        AddNav("tiers", "Memory tiers", "\uE81E");
         AddNav("talk", "Talk track", "\uE8BD");
         _nav.SelectionChanged += (_, e) =>
         {
@@ -166,6 +169,8 @@ internal sealed partial class MainWindow : Window
             page = tag switch
             {
                 "demos" => BuildDemosPage(),
+                "industries" => BuildIndustriesPage(),
+                "tiers" => BuildTiersPage(),
                 "talk" => BuildTalkPage(),
                 _ => BuildDevicePage(),
             };
@@ -260,14 +265,14 @@ internal sealed partial class MainWindow : Window
     }
 
     private static string ReadyText(LoadedModel model) =>
-        $"{model.Label}{(model.Params.Length > 0 ? $" ({model.Params})" : "")} on the {LoadedModel.DeviceWord(model.Device)} ({model.Ep}). Ready" +
+        $"{model.Label}{(model.Params.Length > 0 ? $" ({model.Params})" : "")} on {LoadedModel.OnChip(model.Device, model.Ep)}. Ready" +
         (model.LoadSeconds + model.WarmSeconds > 0.5 ? $", loaded in {Format.Seconds(model.LoadSeconds + model.WarmSeconds)}." : ".");
 
     private async Task<bool> ConfirmDownloadAsync(List<RolePlan> downloads)
     {
         double total = downloads.Sum(p => p.SizeGb);
         var list = Stack(6, downloads.Select(p => (UIElement)Body(
-            $"{p.Label} for {RoleCatalog.PurposeMidSentence(p.Role)}: {Format.Gb(p.SizeGb)}, runs on the {LoadedModel.DeviceWord(p.Device)} ({p.Ep})", Ink)).ToArray());
+            $"{p.Label} for {RoleCatalog.PurposeMidSentence(p.Role)}: {Format.Gb(p.SizeGb)}, runs on {LoadedModel.OnChip(p.Device, p.Ep)}", Ink)).ToArray());
         var dialog = new ContentDialog
         {
             XamlRoot = _root.XamlRoot,
@@ -286,6 +291,7 @@ internal sealed partial class MainWindow : Window
         RefreshEngineText();
         RefreshModels();
         RefreshDemoControls();
+        RefreshIndustryControls();
     }
 
     private void RefreshEngineText()
@@ -319,6 +325,7 @@ internal sealed partial class MainWindow : Window
         _shutDown = true;
         _closing.Cancel();
         foreach (var view in _demoViews.Values) view.Cts?.Cancel();
+        foreach (var view in _industryViews.Values) view.Cts?.Cancel();
         if (_engine is { } engine)
         {
             try { Task.Run(() => engine.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(8)); }

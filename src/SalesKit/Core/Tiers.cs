@@ -30,8 +30,19 @@ internal sealed record Assessment(
         (NpuFirst ? new[] { DemoId.Npu, DemoId.Recap, DemoId.Router, DemoId.Code } : [DemoId.Recap, DemoId.Router, DemoId.Npu, DemoId.Code])
         .Select(Demo).ToList();
 
-    /// <summary>Model roles the open demos need, in the order they load (the first demo shown is ready soonest).</summary>
-    internal string[] Roles => Ordered.Where(d => d.Available && d.Role.Length > 0).Select(d => d.Role).Distinct().ToArray();
+    /// <summary>Model roles to load, in order: the open demos' roles (the first demo shown is ready soonest), then the industry
+    /// workflows' model, which often is the everyday model itself.</summary>
+    internal string[] Roles => Ordered.Where(d => d.Available && d.Role.Length > 0).Select(d => d.Role)
+        .Concat(Industry is not null ? ["industry"] : Array.Empty<string>()).Distinct().ToArray();
+
+    /// <summary>Where the industry workflows' model is expected to run; null when no model big enough for them fits this PC.</summary>
+    internal Placement? Industry => Expected.GetValueOrDefault("industry");
+
+    /// <summary>Where the industry workflows' model would run with no demo models loaded: tells "fits only on its own" from "never fits".</summary>
+    internal Placement? IndustryAlone => RoleCatalog.Expected(Hardware.Profile, ["industry"]).GetValueOrDefault("industry");
+
+    /// <summary>The industry workflows get a model of their own (not the everyday one) on this PC.</summary>
+    internal bool IndustryHasOwnModel => Industry is { } p && Expected.Where(e => e.Key != "industry").All(e => e.Value?.Key != p.Key);
 
     internal JsonObject Describe() => new()
     {
@@ -90,7 +101,10 @@ internal static class Tiers
         var gpu = p.Gpus.FirstOrDefault(g => g.Name == gpuLane.Device);
 
         string cls = ClassOf(p.PcClass);
-        string line = ClassLine(hw, gpuLane);
+        double codeNeed = SmallestNeed(RoleCatalog.CodeModels, "gpu");
+        double codeBudget = hw.IsEmulated ? Dk.Classifier.Budget(catalog, gpuLane.Kind, gpu?.VramGb ?? 0, p.Memory.VisibleGb) : gpuLane.BudgetGb;
+        bool codeFits = code is not null || (hw.IsEmulated && RoleCatalog.IsCodeLane(gpuLane) && codeBudget >= codeNeed);
+        string line = ClassLine(hw, gpuLane, codeFits);
 
         bool everyday = draft is not null;
         string everydayStatus = everyday
@@ -124,13 +138,9 @@ internal static class Tiers
         if (builder && !builderPartial) builderStatus = $"Ready: code generation and bigger models on the {gpuName}.";
         else if (builder) builderStatus = $"Partly: code generation runs on the {gpuName} ({gpu?.VramGb ?? 0:0} GB of video memory), but the Builder PC is Surface Laptop Ultra.";
         else if (RoleCatalog.IsCodeLane(gpuLane))
-        {
-            double need = SmallestNeed(RoleCatalog.CodeModels, "gpu");
-            double budget = hw.IsEmulated ? Dk.Classifier.Budget(catalog, gpuLane.Kind, gpu?.VramGb ?? 0, p.Memory.VisibleGb) : gpuLane.BudgetGb;
-            builderStatus = hw.IsEmulated && budget >= need
+            builderStatus = hw.IsEmulated && codeBudget >= codeNeed
                 ? UseArm64 + "NVIDIA GPU."
-                : $"Needs about {need:0.0} GB of free video memory for the code model; this GPU can give models about {budget:0.0} GB.";
-        }
+                : $"Needs about {codeNeed:0.0} GB of {(p.Cpu.UnifiedMemory ? "GPU" : "free video")} memory for the code model; this GPU can give models about {codeBudget:0.0} GB.";
         else builderStatus = "Needs Surface Laptop Ultra (NVIDIA RTX GPU with CUDA).";
 
         var tiers = new List<Tier>
@@ -152,17 +162,21 @@ internal static class Tiers
         };
         return new Assessment(hw, cls, line, tiers, demos, expected);
 
+        // What the smallest model with a build for this lane needs, KV cache included (as the plan counts it).
         double SmallestNeed(IEnumerable<string> aliases, string lane) => aliases
-            .Select(a => catalog.Models.TryGetValue(a, out var m) ? m.SizeFor(lane) : null)
-            .Where(s => s is not null).Select(s => catalog.LoadCost(s!.Value.Gb)).DefaultIfEmpty(0).Min();
+            .Select(a => catalog.Models.GetValueOrDefault(a))
+            .Where(m => m is not null && m.HasBuildOn(lane, p.Lane(lane)?.Vendor ?? "") && m.SizeFor(lane) is not null)
+            .Select(m => catalog.LoadCost(m, lane, m!.SizeFor(lane)!.Value.Gb)).DefaultIfEmpty(0).Min();
     }
 
-    private static string ClassLine(HardwareInfo hw, Dk.LaneInfo gpuLane)
+    private static string ClassLine(HardwareInfo hw, Dk.LaneInfo gpuLane, bool codeFits)
     {
         var p = hw.Profile;
+        string memory = $"{hw.MemoryLabel} of {(p.Cpu.UnifiedMemory ? "unified " : "")}memory";
         string line = p.PcClass switch
         {
-            "builder" => $"Builds and runs bigger local models, including code generation, on its NVIDIA RTX GPU with {hw.MemoryLabel} of {(p.Cpu.UnifiedMemory ? "unified " : "")}memory.",
+            "builder" when codeFits => $"Builds and runs bigger local models, including code generation, on its NVIDIA RTX GPU with {memory}.",
+            "builder" => $"Runs local models on its NVIDIA RTX GPU with {memory}; code generation and bigger models need more memory (Memory tiers shows what each size runs).",
             "copilot-plus" => "Copilot+ class silicon and 16 GB or more: runs local AI on its NPU. Confirm the Copilot+ PC badge on the exact SKU.",
             "gpu" => $"Runs local models on its {HardwareInfo.Clean(gpuLane.Device)} with CUDA. The Builder PC for bigger models is Surface Laptop Ultra.",
             "npu" when p.Npus.Any(n => n.RatedTops >= Dk.Catalog.Default.Thresholds.CopilotPlusMinTops) =>
@@ -196,43 +210,78 @@ internal static class SimulatedDevices
     /// <summary>A sample with the answers the kit must give for it. Tier marks: Y ready, P partly, N greyed. Placements are alias@lane.</summary>
     internal sealed record Sample(
         string Id, string Title, HardwareInfo Hardware, string ExpectedClass, char Everyday, char Npu, char Builder,
-        string? NpuModel, string? DraftModel, string? CodeModel, string? AliasOf = null)
+        string? NpuModel, string? DraftModel, string? CodeModel, string? IndustryModel, string? AliasOf = null)
     {
         internal bool IsAlias => AliasOf is not null;
     }
 
-    private sealed record Expect(string Class, string Tiers, string? Npu, string? Draft, string? Code);
+    private sealed record Expect(string Class, string Tiers, string? Npu, string? Draft, string? Code, string? Industry);
 
     private const string Phi4Npu = "phi-4-mini@npu";
+    private const string Phi35Npu = "phi-3.5-mini@npu";
+    private const string Phi4Gpu = "phi-4-mini@gpu";
+    private const string GptOssGpu = "gpt-oss-20b@gpu";
 
-    // Worked out by hand from the catalog's sizes and budgets (see RoleCatalog), not copied from the code's output.
+    // Worked out by hand from the catalog's sizes, KV shapes and budgets (see RoleCatalog), and re-derived by a separate script, not
+    // copied from the code's output. A model costs its file size x 1.15 + 0.5 GB plus its KV cache at the window the kit gives it (16K
+    // at most, 4K on the NPU, halved down to 4K while the cache is over 1 GB; 4 bytes a value on the CPU, 2 elsewhere). The industry
+    // workflows take a bigger general model when one fits on the NVIDIA GPU next to the code and drafting models, and otherwise
+    // Phi-4 mini (shared where drafting runs it); they are greyed where Phi-4 mini doesn't fit.
     private static readonly Dictionary<string, Expect> Expectations = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["snapdragon-x-plus-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x-elite-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x-elite-32"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x-elite-64"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x2-plus-8"] = new(Tiers.ClassNpu, "YPN", "qwen2.5-0.5b@npu", "qwen2.5-0.5b@npu", null),
-        ["snapdragon-x2-plus-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x2-elite-24"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x2-elite-64"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["snapdragon-x-elite-16-emulated"] = new(Tiers.ClassCopilotPlus, "YNN", null, "phi-4-mini@cpu", null),
-        ["snapdragon-sq3-16"] = new(Tiers.ClassEveryday, "YNN", null, "phi-4-mini@gpu", null),
-        ["intel-lunar-lake-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["intel-lunar-lake-32"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["intel-series-3-24"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["intel-series-3-64"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null),
-        ["intel-meteor-lake-16"] = new(Tiers.ClassNpu, "YNN", null, "phi-4-mini@gpu", null),
-        ["intel-12th-gen-16"] = new(Tiers.ClassEveryday, "YNN", null, "phi-4-mini@gpu", null),
-        ["intel-pentium-8"] = new(Tiers.ClassEveryday, "YNN", null, "qwen2.5-0.5b@cpu", null),
-        ["nvidia-dgpu-16"] = new(Tiers.ClassGpu, "YNN", null, "phi-4-mini@gpu", null),
-        ["nvidia-dgpu-24"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu"),
-        ["nvidia-dgpu-32"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu"),
-        ["nvidia-dgpu-64"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu"),
-        ["nvidia-n1x-32"] = new(Tiers.ClassBuilder, "YNY", null, "phi-3.5-mini@gpu", "qwen2.5-coder-14b@gpu"),
-        ["nvidia-n1x-64"] = new(Tiers.ClassBuilder, "YNY", null, "phi-4-mini@gpu", "qwen2.5-coder-14b@gpu"),
-        ["nvidia-n1x-128"] = new(Tiers.ClassBuilder, "YNY", null, "phi-4-mini@gpu", "qwen2.5-coder-14b@gpu"),
-        ["amd-ryzen-16"] = new(Tiers.ClassEveryday, "YNN", null, "phi-4-mini@gpu", null),
+        // Snapdragon: Foundry Local has no Phi-4 mini build for the Qualcomm NPU, so the NPU demo and drafting take Phi-3.5 mini there
+        // (4.45 GB at its 4K window). Phi-4 mini for the workflows then goes on the Adreno GPU (5.64): 10.09 GB misses the 7.02 GB that
+        // 16 GB gives models, and fits the 10.53 of 24 GB and everything above.
+        ["snapdragon-x-plus-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, null),
+        ["snapdragon-x-elite-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, null),
+        ["snapdragon-x-elite-32"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, Phi4Gpu),
+        ["snapdragon-x-elite-64"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, Phi4Gpu),
+        // 8 GB: only Qwen2.5 0.5B fits, so drafting takes the last resort and the industry workflows, which need Phi-4 mini, are greyed.
+        ["snapdragon-x2-plus-8"] = new(Tiers.ClassNpu, "YPN", "qwen2.5-0.5b@npu", "qwen2.5-0.5b@npu", null, null),
+        ["snapdragon-x2-plus-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, null),
+        ["snapdragon-x2-plus-24"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, Phi4Gpu),
+        ["snapdragon-x2-elite-64"] = new(Tiers.ClassCopilotPlus, "YYN", Phi35Npu, Phi35Npu, null, Phi4Gpu),
+        ["snapdragon-x-elite-16-emulated"] = new(Tiers.ClassCopilotPlus, "YNN", null, "phi-4-mini@cpu", null, "phi-4-mini@cpu"),
+        ["snapdragon-sq3-16"] = new(Tiers.ClassEveryday, "YNN", null, Phi4Gpu, null, Phi4Gpu),
+        // Intel: Phi-4 mini on the NPU (5.14 GB at its 4K window) runs the NPU demo, drafting and the workflows from 16 GB.
+        ["intel-lunar-lake-16"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null, Phi4Npu),
+        ["intel-lunar-lake-32"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null, Phi4Npu),
+        // 8 GB: Copilot+ class NPU, but the system pool gives models 1.7 GB, so only the 0.5B model fits (as on the X2 Plus with 8 GB),
+        // and the industry workflows are greyed.
+        ["intel-series-3-8"] = new(Tiers.ClassNpu, "YPN", "qwen2.5-0.5b@npu", "qwen2.5-0.5b@npu", null, null),
+        ["intel-series-3-24"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null, Phi4Npu),
+        ["intel-series-3-64"] = new(Tiers.ClassCopilotPlus, "YYN", Phi4Npu, Phi4Npu, null, Phi4Npu),
+        ["intel-meteor-lake-16"] = new(Tiers.ClassNpu, "YNN", null, Phi4Gpu, null, Phi4Gpu),
+        ["intel-12th-gen-16"] = new(Tiers.ClassEveryday, "YNN", null, Phi4Gpu, null, Phi4Gpu),
+        ["intel-pentium-8"] = new(Tiers.ClassEveryday, "YNN", null, "qwen2.5-0.5b@cpu", null, null),
+        // 6 GB of video memory (5.2 for models): Phi-4 mini (5.64 at an 8K window) misses it, so drafting takes Phi-3.5 mini (4.45) and
+        // the workflows load Phi-4 mini on the CPU (7.02 of 7.07 GB, at a 4K window).
+        ["nvidia-dgpu-16"] = new(Tiers.ClassGpu, "YNN", null, "phi-3.5-mini@gpu", null, "phi-4-mini@cpu"),
+        // 8 GB: the 7B coder (6.81 of 7.2) fills the GPU, so drafting and the workflows share Phi-4 mini on the CPU.
+        ["nvidia-dgpu-24"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu", "phi-4-mini@cpu"),
+        ["nvidia-dgpu-32"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu", "phi-4-mini@cpu"),
+        ["nvidia-dgpu-64"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu", "phi-4-mini@cpu"),
+        // Ultra GPU budgets (video memory less 2 GB): 6 (24 GB), 12.5 (32), 14 (32, maximum), 20.5 (48), 30 (48, maximum), 28.5 (64),
+        // 46 (64, maximum), 60.5 (128) and 94 (128, maximum). The CPU lane gets min(45% of what Windows sees, that less 6 GB).
+        // On the GPU: Qwen2.5-Coder 14B 11.36 (4K window), the 7B coder 6.81 (16K), Phi-4 mini 5.64 (8K), gpt-oss 20B 14.01 (16K).
+        // 24: even the 7B coder misses 6 GB, so code generation is greyed; Phi-4 mini (5.64) drafts and runs the workflows.
+        ["nvidia-n1x-24"] = new(Tiers.ClassBuilder, "YNN", null, Phi4Gpu, null, Phi4Gpu),
+        // 32 by default: the 14B coder leaves 1.14 GB, so drafting and the workflows share Phi-4 mini on the CPU (7.02 of 7.2 GB).
+        ["nvidia-n1x-32"] = new(Tiers.ClassBuilder, "YNY", null, "phi-4-mini@cpu", "qwen2.5-coder-14b@gpu", "phi-4-mini@cpu"),
+        // 32 at the maximum: Windows keeps 16 GB, so the CPU gives models 6.53 GB, short of Phi-4 mini's 7.02. Qwen2.5 1.5B (2.38) joins
+        // the coder on the GPU for drafting (13.74 of 14 GB) and the workflows are greyed: they need Phi-4 mini, which fits neither lane.
+        ["nvidia-n1x-32-gpu16"] = new(Tiers.ClassBuilder, "YNY", null, "qwen2.5-1.5b@gpu", "qwen2.5-coder-14b@gpu", null),
+        // 48 by default: 11.36 + 5.64 = 17.00 of 20.5 GB; Qwen2.5 7B (6.81) would make 23.81, so the workflows share Phi-4 mini.
+        ["nvidia-n1x-48"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", Phi4Gpu),
+        // 48 at the maximum: gpt-oss would make 31.01 of 30 GB, so Qwen2.5 14B (11.36, total 28.36) runs the workflows.
+        ["nvidia-n1x-48-gpu32"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", "qwen2.5-14b@gpu"),
+        // 64 by default: gpt-oss would make 31.01 of 28.5 GB, so Qwen2.5 14B (total 28.36) runs the workflows.
+        ["nvidia-n1x-64"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", "qwen2.5-14b@gpu"),
+        // 64 at the maximum and both 128 GB splits: 11.36 + 5.64 + 14.01 = 31.01 GB fits, so gpt-oss 20B runs the workflows.
+        ["nvidia-n1x-64-gpu48"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", GptOssGpu),
+        ["nvidia-n1x-128"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", GptOssGpu),
+        ["nvidia-n1x-128-gpu96"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", GptOssGpu),
+        ["amd-ryzen-16"] = new(Tiers.ClassEveryday, "YNN", null, Phi4Gpu, null, Phi4Gpu),
     };
 
     /// <summary>The first kit's sample ids, kept so scripts and habits keep working.</summary>
@@ -265,8 +314,8 @@ internal static class SimulatedDevices
         var list = new List<Sample>();
         foreach (var device in Dk.SimulatedProfiles.All)
         {
-            var e = Expectations.GetValueOrDefault(device.Id) ?? new Expect("?", "???", null, null, null);
-            list.Add(new Sample(device.Id, device.Label, HardwareProbe.Simulate(device), e.Class, e.Tiers[0], e.Tiers[1], e.Tiers[2], e.Npu, e.Draft, e.Code));
+            var e = Expectations.GetValueOrDefault(device.Id) ?? new Expect("?", "???", null, null, null, null);
+            list.Add(new Sample(device.Id, device.Label, HardwareProbe.Simulate(device), e.Class, e.Tiers[0], e.Tiers[1], e.Tiers[2], e.Npu, e.Draft, e.Code, e.Industry));
         }
         foreach (var (alias, target) in Aliases)
             if (list.FirstOrDefault(s => s.Id == target) is { } t)

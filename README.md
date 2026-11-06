@@ -1,13 +1,13 @@
-# Surface Hybrid Intelligence Sales Kit
+# Surface Hybrid Intelligence - Sales Kit Fall 2026
 
 **Hybrid Intelligence** in one app for Surface sellers. It is a WinUI 3 app that runs on any Surface on Windows 11, shipped as one package per silicon family: Snapdragon, Intel and NVIDIA. When it opens, it reads the device and its silicon, opens the live demos that device can run, and greys out the rest with the Surface that runs them. It picks the local model for each demo and the chip it runs on (NPU, GPU or CPU) so that the models fit in the device's memory together, and it measures every demo on the device in front of the customer. On a Copilot+ PC the demos run on the NPU; on Surface Laptop Ultra they run on the NVIDIA RTX GPU.
 
-The content is 100 to 200 level: three tiers, four demos and a short talk track. Everything shown is either measured live or cited from a public source in the app (Talk track > Sources).
+The content is 100 to 200 level: three tiers, four demos, eight industry workflows, what each Surface Laptop Ultra memory size runs next to the Intel and Snapdragon Surface Laptops, and the Fall 2026 talk track. Everything shown is measured live on the device, worked out from the kit's model catalog, or cited from a public source in the app (Talk track > Sources).
 
 ## Presenter quick start
 
-1. Download the package for your Surface from the repo's Releases (see the table below). Right-click the zip, select **Properties**, tick **Unblock**, then **OK**. The kit isn't code-signed yet. Extract it to a local folder such as `C:\Demos`, not a OneDrive-synced folder.
-2. Double-click `Install-Shortcut.cmd` once. This adds **Surface Hybrid Intelligence Sales Kit** to Start.
+1. Get the package for your Surface (see the table below) from wherever your team shared the kit, or from the repo's Releases if you have access. Right-click the zip, select **Properties**, tick **Unblock**, then **OK**. The kit isn't code-signed yet. Extract it to a local folder such as `C:\Demos`, not a OneDrive-synced folder.
+2. Double-click `Install-Shortcut.cmd` once. This adds **Surface Hybrid Intelligence - Sales Kit Fall 2026** to Start.
 3. Before the meeting, open the kit on **Your Surface** and select **Get ready**. This downloads any models not already on the PC, once, over Wi-Fi. When the header shows **Local AI ready**, the demos work offline.
 4. Rehearse: double-click `Test-ThisPC.cmd`. It runs every check for this PC, including every open demo, and saves a results zip to the Desktop. `Test-Kit.cmd` on its own is a quick check that loads no models.
 
@@ -18,12 +18,14 @@ The content is 100 to 200 level: three tiers, four demos and a short talk track.
 | NVIDIA-arm64 | Surface Laptop Ultra (NVIDIA RTX Spark) |
 | NVIDIA-x64 | Surface Laptop Studio, Surface Laptop Studio 2 and Surface Book with an NVIDIA GPU |
 
-The two Arm64 packages hold the same app, and so do the two x64 packages. The family stamped into each one sets the notes it shows and what its test expects. Any package opens on any Surface, and **Your Surface** names the package that PC takes. An x64 package on an Arm64 Surface runs under emulation with the CPU only, and says to use the Arm64 package. Each package also holds `README-FIRST.txt`, which lists its sample devices and what each should show, and `TEST-PLAN.md`, the plan for testing on real Surfaces.
+The two Arm64 packages hold the same app, and so do the two x64 packages. The family stamped into each one sets the notes it shows and what its test expects. Any package opens on any Surface, and **Your Surface** names the package that PC takes. An x64 package on an Arm64 Surface runs under emulation with the CPU only, and says to use the Arm64 package. Each package also holds `README-FIRST.txt`, which lists its sample devices and what each should show, `TEST-PLAN.md`, the plan for testing on real Surfaces, and `SELLER-GUIDE.md`, the five-minute demo, what to say for each Surface and industry, and what to avoid.
 
 | Page | What it is for |
 | --- | --- |
 | Your Surface | What the kit read from this PC, where local AI runs on it (NPU, GPU, CPU), its class, the three tiers (ready, partly or greyed with the reason) and the local models. |
 | Live demos | The four demos. Each one has a "Say this" line, sample input and live metrics: the model, the chip, time to the first words and tokens per second. |
+| Industries | Eight everyday jobs, one per industry, each with the people it's for, a "Say this" line and a fictional sample. Each one drafts live on this Surface, with the same metrics as the demos. |
+| Memory tiers | What each Surface Laptop Ultra memory size (24 to 128 GB) runs with the NVIDIA app's default split and its maximum, the Snapdragon X2 and Intel Core Ultra Surface Laptops next to it, how to change the split, and lines to say. |
 | Talk track | The 60-second story, which demos to show on this device, answers to common questions, words to avoid, and sources. |
 
 ## The three tiers
@@ -34,7 +36,58 @@ The two Arm64 packages hold the same app, and so do the two x64 packages. The fa
 | Copilot+ PC | Surface Pro and Surface Laptop with Snapdragon X or Intel Core Ultra 200V and later, 16 GB or more | An NPU with 40+ TOPS runs AI on the device, privately and offline | Runs on the NPU |
 | Builder PC | Surface Laptop Ultra (NVIDIA RTX Spark) | Builds, tests and runs bigger local models and code generation on an RTX GPU | Local code generation |
 
-A tier shows **partly** when its demo runs but the PC isn't the class the tier is named for. Examples are the NPU on an 8 GB Snapdragon X2 Plus (Copilot+ PCs need 16 GB), or code generation with Qwen2.5-Coder 7B on a Surface Laptop Studio 2's RTX GPU.
+A tier shows **partly** when its demo runs but the PC isn't the class the tier is named for. Examples are the NPU on an 8 GB Snapdragon X2 Plus (Copilot+ PCs need 16 GB), or code generation with Qwen2.5-Coder 7B on a Surface Laptop Studio 2's RTX GPU. A tier is greyed when its demo doesn't fit: a 24 GB Surface Laptop Ultra is a Builder PC, but its GPU gets at most 8 GB, too little for a code model, so the code demo names the Ultra with 32 GB or more.
+
+## Industry workflows
+
+The **Industries** page has one everyday job per industry. Each names the people it's for, gives a "Say this" line, says why it runs on the device, and says how a developer builds it on Surface Laptop Ultra and runs it on Copilot+ PCs. Select **Run on this Surface** to draft it live from the fictional sample. The sample can be edited, and **Use the sample** puts it back.
+
+| Industry | Workflow | Fictional sample |
+| --- | --- | --- |
+| Financial services | Client review brief | Woodgrove Bank advisor notes |
+| Healthcare | After-visit summary | Lamna Healthcare visit note |
+| Retail | Store walk action list | Tailwind Traders store walk |
+| Manufacturing | Quality incident report | Fabrikam night-shift notes |
+| Energy and utilities | Substation inspection report | City Power & Light inspection notes |
+| Public sector | Caseworker visit note | Contoso County home-visit notes |
+| Legal | Contract redline review | Proseware supplier redlines |
+| Education | Rubric feedback draft | Contoso High School lab report |
+
+Every output is a draft for a professional to review, never a decision. The legal draft always ends with the kit's own line, "Note: This is a first-pass comparison, not legal advice." With the built-in sample, the kit checks that the draft uses the workflow's sections and copies the sample's key names, IDs and numbers; if one is missing, it says "The draft missed: ... Run it again."
+
+The workflows have their own model, planned after the others (see [Which model runs where](#which-model-runs-where)). gpt-oss 20B thinks before it writes, so its drafts start after a pause of up to about 20 seconds (the retail list thinks longest), and the card says "Thinking it through on this Surface". The kit sets gpt-oss to low reasoning effort through the model's chat template, samples it at temperature 0.6 so names and numbers stay as written, and turns its typographic hyphens and spaces into plain ones, so IDs such as FB-2207 read and match as in the notes.
+
+How each workflow model did in live tests, and which drafts to read before pointing at them, is in [Tested](#tested) and in `docs\SELLER-GUIDE.md` ("Which model writes the draft").
+
+## Memory tiers
+
+Surface Laptop Ultra shares one pool of memory between Windows and its RTX GPU, and the NVIDIA app sets the split (System > Advanced > Dedicated GPU Memory, then restart). The **Memory tiers** page shows each memory size with the app's default split and its maximum, and the models the kit loads with each. These are worked out from the model catalog the same way the kit plans the Surface it runs on, and the card for the Surface in front of you is marked **This Surface**.
+
+| Memory | GPU memory: default (maximum) | Code generation | Everyday drafting | Industry workflows |
+| --- | --- | --- | --- | --- |
+| 24 GB | 8 GB (8 GB) | Greyed: the smallest code model needs about 6.8 GB, and the GPU can give models 6 GB | Phi-4 mini, GPU | Shares Phi-4 mini, GPU |
+| 32 GB | 14.5 GB (16 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, CPU (at the maximum: Qwen2.5 1.5B, GPU) | Shares Phi-4 mini, CPU (greyed at the maximum) |
+| 48 GB | 22.5 GB (32 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | Shares Phi-4 mini (at the maximum: Qwen2.5 14B, GPU) |
+| 64 GB | 30.5 GB (48 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | Qwen2.5 14B, GPU (at the maximum: gpt-oss 20B, GPU) |
+| 128 GB | 62.5 GB (96 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | gpt-oss 20B, GPU |
+
+At 32 GB with the NVIDIA app maximum, Windows keeps 16 GB, which leaves the CPU too little for Phi-4 mini, and it doesn't fit on the GPU next to the 14B coder either. So drafting runs Qwen2.5 1.5B on the GPU and the industry workflows are greyed: keep the default split on a 32 GB Ultra.
+
+Lines the page gives a seller, each worked out from these plans:
+
+- "Surface Laptop Ultra runs local code generation on its RTX GPU with Qwen2.5-Coder 14B from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model."
+- "gpt-oss 20B runs the industry workflows next to the code and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
+- "At 128 GB with 96 GB for the GPU, 63 GB of GPU memory is still free with all three models loaded: room for about 5 more 14B-class models."
+
+A model needs its file size plus 15% and 0.5 GB to load, plus its KV cache, the memory that holds the conversation. Foundry Local's builds reserve that cache for their whole context window when they load: up to 128K tokens, which for Phi-4 mini alone is 16 GB on the GPU and 32 GB on the CPU. So the kit gives each model a smaller window for the load: up to 16K tokens, 4K on an NPU, and halved toward 4K while the cache would pass 1 GB. On the GPU that's Phi-4 mini at 8K tokens, Qwen2.5-Coder 14B at 4K and gpt-oss 20B at 16K; on the CPU, Phi-4 mini at 4K. By the self-test's estimate, every demo and workflow needs under 3,000 tokens with its input box full, and gpt-oss has room on top to think. The plans count each model's cache at that window.
+
+Both 128 GB splits were measured on a Surface Laptop Ultra. At 96 GB for the GPU, with all three models loaded and every demo and workflow run, the kit used at most 29.9 GB of GPU memory, inside the 31.0 GB the plan counts. Before the kit capped the windows, the same run used 46.9 GB. The 63 GB the page calls free is the plan's figure: the kit leaves 2 GB of the GPU's memory alone, and plans models into the other 94 GB. The splits for 24 to 64 GB follow a third-party table of the NVIDIA app (S17) and weren't measured on a Surface. Confirm memory options on the exact SKU.
+
+Below the Ultra cards, the page shows the Surface Laptops with Snapdragon X2 (Plus 16 and 24 GB, Elite 64 GB) and Intel Core Ultra Series 3 (8, 24 and 64 GB):
+
+- **Intel Core Ultra with 16 GB or more:** Phi-4 mini on the NPU runs the NPU demo and everyday drafting, and the industry workflows share it.
+- **Snapdragon X or X2 with 16 GB or more:** Phi-3.5 mini on the NPU runs the NPU demo and everyday drafting, because Foundry Local has no Phi-4 mini build for the Qualcomm NPU. With 24 GB or more, the industry workflows run Phi-4 mini on the GPU. With 16 GB it doesn't fit next to Phi-3.5 mini, and they're greyed.
+- **The 8 GB Intel model** fits only Qwen2.5 0.5B, which is below the 16 GB that Copilot+ PC features need: it drafts, and the industry workflows are greyed.
 
 ## How the kit reads the device
 
@@ -60,30 +113,36 @@ On Surface Laptop Ultra the NPU demo stays greyed, because local models run on t
 
 ## Which model runs where
 
-The kit plans its three model roles together from the device kit's catalog, so that the models a PC loads at once fit in its memory. A model that two roles share is loaded once.
+The kit plans its four model roles together from the device kit's catalog, so that the models a PC loads at once fit in its memory. A model that two roles share is loaded once.
 
 | Role | Models, best first | Where |
 | --- | --- | --- |
-| NPU demo | Phi-4-mini, Phi-3.5-mini, Qwen2.5 1.5B, Qwen2.5 0.5B | The NPU only |
+| NPU demo | Phi-4 mini, Phi-3.5 mini, Qwen2.5 1.5B, Qwen2.5 0.5B | The NPU only |
 | Code generation | Qwen2.5-Coder 14B, Qwen2.5-Coder 7B | An NVIDIA GPU only |
-| Everyday drafting: the meeting recap, and local answers in Local or cloud? | Phi-4-mini, Phi-3.5-mini, Qwen2.5 1.5B; Qwen2.5 0.5B as the last resort | The PC's chips, in the order above |
+| Everyday drafting: the meeting recap, and local answers in Local or cloud? | Phi-4 mini, Phi-3.5 mini, Qwen2.5 1.5B; Qwen2.5 0.5B as the last resort | The PC's chips, in the order above |
+| Industry workflows | gpt-oss 20B, Qwen2.5 14B, Qwen2.5 7B; otherwise Phi-4 mini, shared with drafting where drafting runs it | An NVIDIA GPU, next to the code and drafting models; Phi-4 mini on the PC's chips |
 
-The NPU demo is planned first, then code, then drafting. Results for the kit's sample devices:
+The NPU demo is planned first, then code, then drafting, then the industry workflows. Results for the kit's sample devices:
 
-- **Snapdragon X or X2, or Intel Core Ultra 200V or Series 3, with 16 GB or more:** Phi-4-mini on the NPU, for drafting and the NPU demo.
-- **Snapdragon X2 Plus with 8 GB:** Qwen2.5 0.5B on the NPU.
-- **Surface Laptop Studio 2 with 8 GB of video memory:** Qwen2.5-Coder 7B takes the GPU, so drafting runs Phi-4-mini on the CPU. With a 6 GB RTX 4050 there is no code demo, and drafting runs on the GPU.
-- **Surface Laptop Ultra with 64 or 128 GB:** Phi-4-mini and Qwen2.5-Coder 14B, both on the RTX GPU. With 32 GB, drafting drops to Phi-3.5-mini.
-- **Intel Core without a Copilot+ NPU (12th gen, Meteor Lake), AMD Ryzen and Microsoft SQ3:** Phi-4-mini on the GPU.
-- **Surface Go 3 (8 GB):** Qwen2.5 0.5B on the CPU.
+- **Intel Core Ultra 200V or Series 3 with 16 GB or more:** Phi-4 mini on the NPU, for drafting, the NPU demo and the industry workflows.
+- **Snapdragon X or X2 with 16 GB or more:** Phi-3.5 mini on the NPU, for drafting and the NPU demo; Foundry Local has no Phi-4 mini build for the Qualcomm NPU. With 24 GB or more, the industry workflows run Phi-4 mini on the GPU; with 16 GB they're greyed.
+- **Snapdragon X2 Plus or Intel Core Ultra Series 3 with 8 GB:** Qwen2.5 0.5B on the NPU, for drafting and the NPU demo. The industry workflows are greyed.
+- **Surface Laptop Studio 2 with 8 GB of video memory:** Qwen2.5-Coder 7B takes the GPU, so drafting and the industry workflows run Phi-4 mini on the CPU. With a 6 GB RTX 4050 there is no code demo, drafting runs Phi-3.5 mini on the GPU, and the industry workflows run Phi-4 mini on the CPU.
+- **Surface Laptop Ultra:** see [Memory tiers](#memory-tiers). With 128 GB, or 64 GB at the NVIDIA app maximum, Phi-4 mini, Qwen2.5-Coder 14B and gpt-oss 20B all run on the RTX GPU.
+- **Intel Core without a Copilot+ NPU (12th gen, Meteor Lake), AMD Ryzen and Microsoft SQ3:** Phi-4 mini on the GPU.
+- **Surface Go 3 (8 GB):** Qwen2.5 0.5B on the CPU, for drafting. The industry workflows are greyed.
+
+Where the list doesn't name an industry model, the industry workflows share Phi-4 mini with everyday drafting. They don't use the smaller drafting models: in live tests, even on a second try, Phi-3.5 mini left key details out of 2 of the 8 workflows and Qwen2.5 0.5B out of all 8. So where drafting runs a smaller model, the workflows load Phi-4 mini on its own where it fits (on the CPU of a Surface Laptop Studio 2 with a 6 GB RTX 4050, or the GPU of a Snapdragon Surface with 24 GB or more), and they're greyed where it doesn't (8 GB Surfaces, Snapdragon Surfaces with 16 GB, and a 32 GB Surface Laptop Ultra at the NVIDIA app maximum).
 
 When it runs, the kit checks this plan against Foundry Local's catalog for the PC's chips and the real file sizes. If a model can't start, its role falls back down its list (for example, the same model on another chip), and the kit says so. `docs\TEST-PLAN.md` lists the plan for every sample device.
 
-Models come from Foundry Local, which runs inside the app; there is no separate service and no Python. The kit reuses models already on the PC from the Offline PPTX Forge or earlier Surface demo apps, so models aren't downloaded twice. It uses the first of these folders under `%LOCALAPPDATA%` that holds models: `SurfaceSalesKit`, `ASUAgenticShowcase`, `SurfaceCES2027`, `OfflinePptxForge`.
+Models come from Foundry Local, which runs inside the app; there is no separate service and no Python. The kit reuses models already on the PC from the Offline PPTX Forge or earlier Surface demo apps, so models aren't downloaded twice. It uses the first of these folders under `%LOCALAPPDATA%` that holds models: `SurfaceSalesKitFall2026`, `ASUAgenticShowcase`, `SurfaceCES2027`, `OfflinePptxForge`.
+
+When it loads a model on the GPU or CPU, the kit writes its shorter context window (see [Memory tiers](#memory-tiers)) into the build's `genai_config.json` and keeps the shipped file beside it as `genai_config.json.original`. As soon as the model has loaded, it puts the shipped file back, so the other apps that share the models load each build as it shipped. If the kit is stopped mid-load, it puts the file back the next time it starts its models, or at once with `--restore-windows`. NPU builds are left as they ship.
 
 ### NVIDIA GPU libraries (Surface Laptop Ultra)
 
-The Arm64 CUDA runtime that Foundry Local downloads leaves out some cuDNN libraries, and Phi-4-mini needs them on the GPU. On first run, **Get ready** downloads pinned cuDNN 9.26 and NVRTC 13.4 wheels from PyPI (about 210 MB) and checks them by SHA-256. The kit then loads them before Foundry Local starts. Without them, a model that needs them falls back down its list and the demos still run.
+The Arm64 CUDA runtime that Foundry Local downloads leaves out some cuDNN libraries, and Phi-4 mini needs them on the GPU. On first run, **Get ready** downloads pinned cuDNN 9.26 and NVRTC 13.4 wheels from PyPI (about 210 MB) and checks them by SHA-256. The kit then loads them before Foundry Local starts. Without them, a model that needs them falls back down its list and the demos still run.
 
 ## Build and test
 
@@ -92,9 +151,9 @@ You need the .NET 10 SDK. Restore uses NuGet.
 ```powershell
 # Build and run (Arm64)
 dotnet build src\SalesKit -c Release -r win-arm64 -p:Platform=ARM64
-src\SalesKit\bin\ARM64\Release\net10.0-windows10.0.26100.0\win-arm64\SurfaceSalesKit.exe
+src\SalesKit\bin\ARM64\Release\net10.0-windows10.0.26100.0\win-arm64\SurfaceSalesKitFall2026.exe
 
-# Publish the four packages to dist\SurfaceSalesKit-<package>\, start-check each, and zip them
+# Publish the four packages to dist\SurfaceSalesKitFall2026-<package>\, start-check each, and zip them
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Kit.ps1 -Zip
 
 # One package, with a .NET SDK that isn't on PATH
@@ -104,30 +163,31 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Kit.ps1 -Package
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Kit.ps1 -Live -Screenshots -RunDemos
 ```
 
-`Build-Kit.ps1` publishes each package self-contained, so a Surface needs no .NET or Windows App SDK install. Each package folder also gets `Test-ThisPC.cmd`, `Install-Shortcut` and `Test-Kit` (each with a `.cmd`), this README, `docs\TEST-PLAN.md` and `README-FIRST.txt`. The start check runs the self-test, checks that the probe names the package, and opens the window on a sample device of the package's family to check every page. x64 packages run under emulation on Arm64 Windows. Arm64 packages can't run on x64 Windows, so their start check is skipped there.
+`Build-Kit.ps1` publishes each package self-contained, so a Surface needs no .NET or Windows App SDK install. Each package folder also gets `Test-ThisPC.cmd`, `Install-Shortcut` and `Test-Kit` (each with a `.cmd`), this README, `docs\TEST-PLAN.md`, `docs\SELLER-GUIDE.md` and `README-FIRST.txt`. The start check runs the self-test, checks that the probe names the package, and opens the window on a sample device of the package's family to check every page. x64 packages run under emulation on Arm64 Windows. Arm64 packages can't run on x64 Windows, so their start check is skipped there.
 
 | `Test-Kit.ps1` option | What it does |
 | --- | --- |
 | (none) | Self-test, and the probe: what the kit reads from this PC, the demos it opens, and whether this copy is the package for this PC. |
-| `-Live` | Loads the models this PC needs and runs every open demo once, measured. It reports where each model ran against the plan. |
+| `-Live` | Loads the models this PC needs and runs every open demo and industry workflow once, measured. It reports where each model ran against the plan. An industry draft that misses a key detail runs once more, as the app tells a seller to, and the report counts it. |
 | `-AllowDownload` | Lets `-Live` download missing models and runtimes. |
-| `-Screenshots [-RunDemos]` | Opens the app for this PC and every sample device without taking focus, checks each page, and saves screenshots. `-RunDemos` also runs this PC's demos through the window. |
+| `-Screenshots [-RunDemos]` | Opens the app for this PC and every sample device without taking focus, checks each page, and saves screenshots. `-RunDemos` also runs this PC's demos and industry workflows through the window. |
 | `-Profiles this-pc,ID,...` | Limits `-Screenshots` to these devices (comma-separated, no spaces). |
 | `-Share` | Writes `summary.txt` and zips the results to the Desktop. |
-| `-Exe PATH`, `-Out DIR` | The kit to test (default: the copy beside the script, then a developer build, then `dist\`), and the report folder (default `%LOCALAPPDATA%\SurfaceSalesKit\checks\<time>`). |
+| `-Exe PATH`, `-Out DIR` | The kit to test (default: the copy beside the script, then a developer build, then `dist\`), and the report folder (default `%LOCALAPPDATA%\SurfaceSalesKitFall2026\checks\<time>`). |
 
 `Test-ThisPC.cmd` runs `Test-Kit.ps1 -Live -AllowDownload -Screenshots -RunDemos -Profiles this-pc -Share`.
 
 | App option | What it does |
 | --- | --- |
-| `--simulate ID` | Shows the kit as it would appear on a sample Surface. `--list-profiles` lists the 25 sample devices with their class, tiers and package, plus six short names kept from version 1 (laptop-ultra, pro-snapdragon, laptop13-8gb, laptop-intel, pro10-intel, pro9-intel). |
+| `--simulate ID` | Shows the kit as it would appear on a sample Surface. `--list-profiles` lists the 32 sample devices with their class, tiers and package, plus six short names kept from version 1 (laptop-ultra, pro-snapdragon, laptop13-8gb, laptop-intel, pro10-intel, pro9-intel). |
 | `--probe` | Prints what the kit reads from this PC (or the simulated one), where local AI runs, its class, the planned models, the demos it opens and the package the PC takes. |
-| `--self-test` | Checks tiers, model plans, demo availability, routing, redaction, packages and talk-track sources, and runs the device kit's own self-test. No models needed. Exit code 3 on failure. |
-| `--live-test [--allow-download]` | Loads this PC's models and runs every open demo, measured. Exit code 4 on failure. |
+| `--self-test` | Checks tiers, model plans, demo availability, routing, redaction, packages, industry workflows, memory tiers and talk-track sources, and runs the device kit's own self-test. No models needed. Exit code 3 on failure. |
+| `--live-test [--allow-download]` | Loads this PC's models and runs every open demo and industry workflow, measured. Exit code 4 on failure. |
 | `--lane npu\|gpu\|cpu` | Test mode: runs every model on one chip when it can, instead of where the plan puts it. |
+| `--restore-windows` | Puts back any model's `genai_config.json` still holding the kit's shorter context window (if the kit was stopped while it loaded a model), in every model folder the kit shares, then exits. The kit also does this each time it starts its models. |
 | `--screenshot DIR [--run-demos]` | Opens the app without taking focus, checks every page through UI Automation, saves screenshots and a `<profile>-ui.json`, then exits. |
 | `--report FILE` | Writes the JSON report for the modes above. |
-| `--page device\|demos\|talk`, `--windowed`, `--window-size WxH`, `--no-auto-load`, `--data-dir DIR` | Presentation and test options. |
+| `--page device\|demos\|industries\|tiers\|talk`, `--windowed`, `--window-size WxH`, `--no-auto-load`, `--data-dir DIR` | Presentation and test options. |
 
 Unknown or incomplete options exit with code 2.
 
@@ -136,30 +196,56 @@ Environment variables:
 - `SALESKIT_FOUNDRY_APPDATA` moves Foundry Local's data folder, with its model cache and runtimes, so they're downloaded again there. Leave it unset to share models with the other apps.
 - `SALESKIT_SKIP_GPU_LIBS=1` skips the NVIDIA library step, to test the fallback.
 
-Logs are written to `%LOCALAPPDATA%\SurfaceSalesKit\logs`.
+Logs are written to `%LOCALAPPDATA%\SurfaceSalesKitFall2026\logs`.
 
 The device kit in `src\SurfaceDeviceKit` and `src\SurfaceDeviceKit.FoundryLocal` is a copy of the one in the Surface Hybrid Intelligence Studio repository (`devicekit\`). Change both together, so that every demo built on it reads a Surface the same way.
 
 ## Tested
 
-Version 2.0.0:
+Version 3.0.0:
+
+- **Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU), NVIDIA-arm64 package, `Test-ThisPC.cmd`:** READY, 8 of 8 checks, in 238 s with the models already downloaded.
+  - 776 self-test checks, and 177 UI checks with 29 screenshots, with every open demo and all eight industry workflows run again through the window.
+  - All three models loaded where the plan put them, on the GPU (CUDA): Phi-4 mini in 6.5 s, Qwen2.5-Coder 14B in 10.6 s and gpt-oss 20B in 18 s. Each loaded with the kit's shorter context window, and each model's `genai_config.json` was put back as soon as it had loaded.
+  - Phi-4 mini: 58.1 to 61.4 tokens per second, with first words in 0.13 to 0.18 s. Qwen2.5-Coder 14B: 27.6 to 29.2 tokens per second, with first words in 0.30 to 0.32 s.
+  - gpt-oss 20B: 15 of 16 industry drafts kept every key detail on the first run, at 67.9 to 75.1 tokens per second. The retail draft in the live test left out the restock of SKU 88213; the test ran it again, as the app tells a seller to, and the second draft was right.
+  - The NPU demo is greyed on this PC, as planned.
+- **GPU memory, same PC and build, `--live-test` with the GPU's dedicated memory sampled:** with all three models loaded and every demo and workflow run, the kit used at most 29.9 GB, inside the 31.0 GB its plan counts for them. Before the kit capped the context windows, the same run used 46.9 GB.
+- **Phi-4 mini on the CPU, same PC and build, in test mode (`--live-test --lane cpu`, twice),** as a 32 GB Surface Laptop Ultra runs drafting and the workflows at the default split: with the kit's 4K context window, 16 of 16 drafts kept every key detail on the first run, first words came in 1.3 to 2.1 s, and it wrote 23.5 to 25.3 tokens per second. The kit's process used at most 5.3 GB of memory, inside the 7.0 GB its plan counts. In this mode the code demo stops with "not downloaded yet": the CPU build of Qwen2.5-Coder 7B isn't on this PC, and the kit plans code generation on the GPU.
+- **Industry workflows, live on the same PC with the built-in samples.** Each model ran all eight workflows two to nine times. gpt-oss 20B ran as the kit plans it on this PC; the others ran in test builds or test mode that gave them the workflows. The count is of drafts that kept every key detail on the first run:
+
+  | Model | Chip | Drafts | First words | Tokens per second |
+  | --- | --- | --- | --- | --- |
+  | gpt-oss 20B | GPU (CUDA) | 70 of 72: twice the second run was needed, once for a legal draft that marked every change "Not covered" and once for a retail draft that left out a restock | 0.3 to 20.3 s (it thinks first) | 67.9 to 75.1 |
+  | Qwen2.5 14B | GPU (CUDA) | 16 of 16 | 0.4 s | 29.1 to 29.5 |
+  | Phi-4 mini | GPU (CUDA) | 16 of 16 | 0.2 to 0.3 s | 59.0 to 62.9 |
+  | Phi-4 mini | CPU | 32 of 32 | 1.3 to 2.1 s with the final build; 9.0 to 13.3 s before its window was capped | 22.1 to 25.3 |
+  | Phi-3.5 mini | GPU (CUDA) | 12 of 16: financial services and legal missed details every time, even on a second try | 0.4 s | 78.1 to 87.5 |
+  | Qwen2.5 0.5B | GPU (CUDA) | 0 of 16, even on a second try | under 0.1 s | 161.3 to 172.1 |
+
+  That's why the workflows use Phi-4 mini at the least and are greyed where it doesn't fit. gpt-oss 20B ran the workflows six times before the kit capped each model's context window and three times with the final build (23 of 24), and Phi-4 mini on the CPU twice each way; the other rows were measured before the cap. The check confirms the key names, IDs and numbers, not the judgment in the draft: `docs\SELLER-GUIDE.md` lists the slips we read in the Qwen2.5 14B and Phi-4 mini drafts.
+- **All four packages:** built and start-checked on the Ultra. Each package's self-test passes 776 checks, its probe names it, and its window passes 138 or 139 UI checks on a sample device of its family. The x64 packages ran under emulation, which shows they start and draw, not their GPU or NPU paths.
+- **All 32 sample devices:** the self-test checks each one's class, tiers, models and package (776 checks in all), and with `--simulate` the window passes its UI checks on every one (138 or 139 each, with 24 or 25 screenshots). This checks the planning logic and the window, not the hardware.
+- **Not yet on real hardware:** Snapdragon, Intel, AMD and x64 NVIDIA Surfaces, Surface Laptop Ultra with 24 to 64 GB, and any NPU. Follow `docs\TEST-PLAN.md` on each before you rely on it with a customer. Which NPU models are available depends on the Foundry Local catalog for that silicon.
+
+Version 2.0.0, the kit this one builds on:
 
 - **Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB), NVIDIA-arm64 package, `Test-ThisPC.cmd`:** READY, 7 of 7 checks, in 93 s with the models already downloaded.
   - 373 self-test checks and 50 UI checks with every open demo run through the window.
   - Both models loaded where the plan put them.
-  - Phi-4-mini on the GPU (CUDA): 57.6 to 58.7 tokens per second, with first words in 0.22 to 0.28 s.
+  - Phi-4 mini on the GPU (CUDA): 57.6 to 58.7 tokens per second, with first words in 0.22 to 0.28 s.
   - Qwen2.5-Coder 14B on the GPU (CUDA): 24 tokens per second, with first words in 0.36 s.
   - The NPU demo is greyed on this PC, as planned.
-- **Same PC, final 2.0.0 build, with another AI app using the GPU at the same time:** READY, 7 of 7, in 251 s. Phi-4-mini ran at 31.9 to 33.0 tokens per second and Qwen2.5-Coder 14B at 17.3, and models took 50 to 60 s to load. Close other AI apps before a demo or a timed test.
+- **Same PC, final 2.0.0 build, with another AI app using the GPU at the same time:** READY, 7 of 7, in 251 s. Phi-4 mini ran at 31.9 to 33.0 tokens per second and Qwen2.5-Coder 14B at 17.3, and models took 50 to 60 s to load. Close other AI apps before a demo or a timed test.
 - **All four packages:** built and start-checked on the Ultra. Each package's probe names it, and its window passes 42 UI checks on a sample device of its family. The x64 packages ran under emulation, which shows they start and draw, not their GPU or NPU paths.
 - **All 25 sample devices:** the self-test checks each one's class, tiers, models and package, and the window passes its UI checks (41 or 42) on every one with `--simulate`. This checks the planning logic and the window, not the hardware.
 - **Not yet on real hardware:** Snapdragon, Intel, AMD and x64 NVIDIA Surfaces. Follow `docs\TEST-PLAN.md` on each before you rely on it with a customer. Which NPU models are available depends on the Foundry Local catalog for that silicon.
 
 ## Rules for what the kit says
 
-- Every number is measured live on the device or cited (S1 to S16 in the app).
+- Every number is measured live on the device, worked out from the kit's model catalog, or cited (S1 to S24 in the app).
 - No speed or battery comparisons, and no savings figures.
-- Lead with **Builder PC** for Surface Laptop Ultra.
-- Say "confirm on the exact SKU" for configuration-dependent features.
+- Lead with **Builder PC** for Surface Laptop Ultra, and don't lead with Copilot+ for it or for Snapdragon X2 Plus.
+- Say "confirm on the exact SKU" for configuration-dependent features and memory options.
 
-Sample data is fictional (Contoso, Fabrikam) and nothing in the kit calls a cloud AI service.
+Sample data is fictional (Microsoft's sample names such as Contoso, Fabrikam, Woodgrove Bank and Tailwind Traders) and nothing in the kit calls a cloud AI service.

@@ -20,7 +20,7 @@ internal sealed class LoadedModel(Fl.LoadedModel inner)
     internal double WarmSeconds => Inner.WarmSeconds;
     internal List<string> Roles { get; } = [];
 
-    internal string Short => $"{Label} on the {DeviceWord(Device)} ({Ep})";
+    internal string Short => $"{Label} on {OnChip(Device, Ep)}";
 
     internal static string DeviceWord(string device) => device.ToUpperInvariant() switch
     {
@@ -29,6 +29,13 @@ internal sealed class LoadedModel(Fl.LoadedModel inner)
         "CPU" => "CPU",
         _ => device,
     };
+
+    /// <summary>"the GPU (CUDA)", or just "the CPU" when the runtime is named after the chip.</summary>
+    internal static string OnChip(string device, string? ep)
+    {
+        string word = DeviceWord(device);
+        return string.IsNullOrEmpty(ep) || string.Equals(ep, word, StringComparison.OrdinalIgnoreCase) ? $"the {word}" : $"the {word} ({ep})";
+    }
 
     internal JsonObject Describe() => new()
     {
@@ -51,7 +58,7 @@ internal sealed record RolePlan(string Role, Fl.ResolvedModel? Model, string Pro
     internal bool Cached => Model?.Cached ?? false;
 
     internal string Summary => Ok
-        ? $"{Label} on the {LoadedModel.DeviceWord(Device)} ({Ep}), {Format.Gb(SizeGb)}{(Cached ? ", on this PC" : ", needs a download")}"
+        ? $"{Label} on {LoadedModel.OnChip(Device, Ep)}, {Format.Gb(SizeGb)}{(Cached ? ", on this PC" : ", needs a download")}"
         : Problem;
 
     internal static string ParamsText(double billions) => billions > 0 ? $"{billions:0.#} billion parameters" : "";
@@ -77,6 +84,9 @@ internal sealed class KitEngine : IAsyncDisposable
     private readonly Dictionary<string, string> _problems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RolePlan> _plans = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Folders under %LOCALAPPDATA% whose downloaded models the kit reuses, own folder first.</summary>
+    internal static readonly string[] SharedAppData = ["SurfaceSalesKitFall2026", "SurfaceSalesKit", "ASUAgenticShowcase", "SurfaceCES2027", "OfflinePptxForge"];
+
     /// <param name="hardware">The PC the kit runs on (the engine always uses the real PC).</param>
     /// <param name="forcedLane">npu, gpu or cpu to run every role on one lane (testing); null for each role's own lanes.</param>
     internal KitEngine(HardwareInfo hardware, string? forcedLane = null)
@@ -89,10 +99,10 @@ internal sealed class KitEngine : IAsyncDisposable
         string? appData = Environment.GetEnvironmentVariable("SALESKIT_FOUNDRY_APPDATA");
         Foundry = new Fl.FoundryEngine(options: new Fl.EngineOptions
         {
-            AppName = "SurfaceSalesKit",
+            AppName = "SurfaceSalesKitFall2026",
             AppDataDirectory = string.IsNullOrWhiteSpace(appData) ? null : Path.GetFullPath(appData),
-            // Same Foundry Local SDK as the Offline PPTX Forge, so either app reuses models the other downloaded.
-            SharedAppData = ["SurfaceSalesKit", "ASUAgenticShowcase", "SurfaceCES2027", "OfflinePptxForge"],
+            // Same Foundry Local SDK as Sales Kit 2.0 and the Offline PPTX Forge, so the apps reuse models the others downloaded.
+            SharedAppData = SharedAppData,
             LogsDirectory = AppPaths.LogsDirectory,
             Log = AppPaths.Log,
         });

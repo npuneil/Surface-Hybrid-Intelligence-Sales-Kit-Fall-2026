@@ -45,9 +45,10 @@ internal sealed partial class MainWindow
             _demoHost));
     }
 
-    private static string ShortReason(DemoState state) => true switch
+    private string ShortReason(DemoState state) => true switch
     {
         _ when NeedsArm64Kit(state.Reason) => "This Surface runs it with the Arm64 kit.",
+        _ when BiggerUltra(state) is { } ultra => $"Runs on {ultra}.",
         _ when state.Tier == TierId.Builder => "Runs on Surface Laptop Ultra.",
         _ when state.Tier == TierId.CopilotPlus => "Runs on a Copilot+ PC with Snapdragon X or Intel Core Ultra.",
         _ => "Needs 8 GB of memory or more.",
@@ -66,6 +67,15 @@ internal sealed partial class MainWindow
         if (spec.Id == DemoId.Router) return where is null ? spec.WhereItRuns : $"Policy instantly; local answers: {where}";
         return where ?? spec.WhereItRuns;
     }
+
+    /// <summary>"Surface Laptop Ultra with 32 GB or more" for the code demo on a Surface Laptop Ultra too small for a code model, else null.</summary>
+    private string? BiggerUltra(DemoState state) =>
+        state.Id == DemoId.Code && _assessment.Hardware.Profile.PcClass == "builder" && MemoryTiers.CodeFromGb is { } gb
+            ? $"Surface Laptop Ultra with {gb} GB or more"
+            : null;
+
+    /// <summary>Where to show a greyed demo: the tier's device, or a bigger Surface Laptop Ultra when this one is too small for the code model.</summary>
+    private string ShowOn(DemoState state, Tier tier) => BiggerUltra(state) ?? tier.Device;
 
     private FrameworkElement DemoChip(DemoSpec spec)
     {
@@ -133,7 +143,7 @@ internal sealed partial class MainWindow
             bool arm64 = NeedsArm64Kit(state.Reason);
             var locked = CardBorder(Lead(14, Glyph("\uE72E", 22, GreyInk),
                 Stack(6, H3(arm64 ? "Needs the Arm64 kit" : "Not on this Surface"), Id(Body(state.Reason, Ink), "demo-locked-reason"),
-                    Small(arm64 ? "This Surface runs it with the win-arm64 kit." : $"Show it on: {tier.Device}."))), 20, Faint);
+                    Small(arm64 ? "This Surface runs it with the win-arm64 kit." : $"Show it on: {ShowOn(state, tier)}."))), 20, Faint);
             view.Root = Stack(16, head, locked, say);
             return view;
         }
@@ -146,6 +156,7 @@ internal sealed partial class MainWindow
             Height = spec.Id == DemoId.Router ? 120 : 200,
             Text = spec.Presets[0].Text,
             FontSize = 13,
+            MaxLength = Demos.MaxInputChars,
         }, "demo-input");
         ScrollViewer.SetVerticalScrollBarVisibility(view.Input, ScrollBarVisibility.Auto);
         var presets = new AdaptiveGrid(150, 5, 8).With(spec.Presets.Select((p, i) =>
@@ -244,6 +255,7 @@ internal sealed partial class MainWindow
         }
         else view.Metrics.Text = "Writing on this Surface...";
         RefreshDemoControls();
+        RefreshIndustryControls();
 
         var text = new StringBuilder();
         int pending = 0;
@@ -293,6 +305,7 @@ internal sealed partial class MainWindow
             view.Cts = null;
             _demoBusy = false;
             RefreshDemoControls();
+            RefreshIndustryControls();
         }
     }
 

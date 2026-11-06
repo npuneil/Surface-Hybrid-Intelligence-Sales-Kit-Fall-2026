@@ -7,15 +7,18 @@ internal sealed record AppOptions(
     string? Simulate, bool SelfTest, bool LiveTest, bool Probe, bool ListProfiles, string? ReportPath, string? ScreenshotDirectory,
     string? Page, bool RunDemos, bool AllowDownload, bool Windowed, int WindowWidth, int WindowHeight, string? DataDirectory, bool NoAutoLoad)
 {
-    private static readonly string[] Flags = ["--self-test", "--live-test", "--probe", "--list-profiles", "--run-demos", "--allow-download", "--windowed", "--no-auto-load"];
+    private static readonly string[] Flags = ["--self-test", "--live-test", "--probe", "--list-profiles", "--run-demos", "--allow-download", "--windowed", "--no-auto-load", "--restore-windows"];
     private static readonly string[] Valued = ["--simulate", "--report", "--screenshot", "--page", "--window-size", "--data-dir", "--lane"];
 
-    internal bool Headless => SelfTest || LiveTest || Probe || ListProfiles;
+    internal bool Headless => SelfTest || LiveTest || Probe || ListProfiles || RestoreWindows;
 
     internal string[] Problems { get; private init; } = [];
 
     /// <summary>Test mode: every model runs on this lane (npu, gpu or cpu) when it can, instead of where the device kit puts it.</summary>
     internal string? Lane { get; private init; }
+
+    /// <summary>Puts back any genai_config.json the kit left with a capped context window, then exits.</summary>
+    internal bool RestoreWindows { get; private init; }
 
     internal static AppOptions Parse(string[] args)
     {
@@ -47,8 +50,8 @@ internal sealed record AppOptions(
         }
         else if (size is not null && !size.StartsWith("--", StringComparison.Ordinal)) problems.Add($"--window-size '{size}' must be WIDTHxHEIGHT, at least 1024x640.");
         string? page = Value("--page");
-        if (page is not null && !page.StartsWith("--", StringComparison.Ordinal) && page is not ("device" or "demos" or "talk"))
-            problems.Add($"--page '{page}' must be device, demos or talk.");
+        if (page is not null && !page.StartsWith("--", StringComparison.Ordinal) && page is not ("device" or "demos" or "industries" or "tiers" or "talk"))
+            problems.Add($"--page '{page}' must be device, demos, industries, tiers or talk.");
         string? screenshots = Value("--screenshot");
         string? lane = Value("--lane")?.ToLowerInvariant();
         if (lane is not null && !lane.StartsWith("--", StringComparison.Ordinal) && lane is not ("npu" or "gpu" or "cpu"))
@@ -57,14 +60,14 @@ internal sealed record AppOptions(
             Value("--simulate"), Flag("--self-test"), Flag("--live-test"), Flag("--probe"), Flag("--list-profiles"), Value("--report"),
             screenshots, page, Flag("--run-demos"), Flag("--allow-download"), sized || screenshots is not null || Flag("--windowed"),
             width, height, Value("--data-dir"), Flag("--no-auto-load"))
-        { Problems = problems.ToArray(), Lane = lane is "npu" or "gpu" or "cpu" ? lane : null };
+        { Problems = problems.ToArray(), Lane = lane is "npu" or "gpu" or "cpu" ? lane : null, RestoreWindows = Flag("--restore-windows") };
     }
 }
 
 internal static class AppIdentity
 {
-    internal const string AppUserModelId = "Microsoft.Surface.HybridIntelligence.SalesKit";
-    internal const string Title = "Surface Hybrid Intelligence Sales Kit";
+    internal const string AppUserModelId = "Microsoft.Surface.HybridIntelligence.SalesKit.Fall2026";
+    internal const string Title = "Surface Hybrid Intelligence - Sales Kit Fall 2026";
 }
 
 internal static class Program
@@ -83,7 +86,8 @@ internal static class Program
             _ = Native.AttachConsole(-1);
             foreach (string problem in options.Problems) Console.Error.WriteLine(problem);
             Console.Error.WriteLine("Options: --simulate ID, --list-profiles, --probe, --self-test, --live-test [--allow-download], --report FILE, " +
-                "--screenshot DIR [--run-demos], --page device|demos|talk, --lane npu|gpu|cpu, --windowed, --window-size WxH, --no-auto-load, --data-dir DIR");
+                "--screenshot DIR [--run-demos], --page device|demos|industries|tiers|talk, --lane npu|gpu|cpu, --windowed, --window-size WxH, --no-auto-load, --data-dir DIR, " +
+                "--restore-windows");
             return 2;
         }
         AppPaths.OverrideData(options.DataDirectory);

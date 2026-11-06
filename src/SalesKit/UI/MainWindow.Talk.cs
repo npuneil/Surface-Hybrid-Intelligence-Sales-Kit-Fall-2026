@@ -59,7 +59,7 @@ internal sealed partial class MainWindow
             Section("The story in three beats", "Say these in order. Each beat has a demo behind it.", beats),
             Section("Which Surface for which customer", "Every Surface does hybrid AI. Copilot+ PCs add an NPU. Surface Laptop Ultra builds the models.", tiers),
             Section("From the Laptop Ultra to the fleet", "How a customer builds local AI once and runs it on every Copilot+ PC.", fleet),
-            Section("The five-minute demo", "Use the Live demos page. Skip any demo that is greyed out on this Surface.", flow),
+            Section("The five-minute demo", "Use the Live demos, Industries and Memory tiers pages. Skip any demo that is greyed out on this Surface.", flow),
             Section("Questions you'll get", "Short, fair answers. Every one has a source.", objections),
             Section("Do and don't", "Keep every claim to what a source says or what the kit measures live.", dos),
             Section("Plain-English glossary", "The words customers will use, in one line each.", glossary),

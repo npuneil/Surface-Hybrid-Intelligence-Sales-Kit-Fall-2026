@@ -41,16 +41,28 @@ public sealed partial class FoundryEngine
                 }
                 progress?.Invoke($"Loading {choice.Title} on the {choice.LaneLabel}...");
                 var clock = Stopwatch.StartNew();
-                if (!await model.IsLoadedAsync(ct)) await model.LoadAsync(ct);
-                var loaded = new LoadedModel { Model = model, Choice = choice, WasCached = cached, LoadSeconds = clock.Elapsed.TotalSeconds };
-                if (loaded.ContextTokens is not > 0) loaded.ContextTokens = await ModelWindow.ReadAsync(model, ct);
-                if (choice.IsChat)
+                WindowCap? cap = null;
+                LoadedModel loaded;
+                try
                 {
-                    progress?.Invoke($"Warming up {choice.Title}...");
-                    clock.Restart();
-                    await GenerateCoreAsync(loaded, "", "Reply with OK.", new GenOptions { MaxTokens = 4, AllowEmpty = true, Temperature = 0 }, null, ct);
-                    loaded.WarmSeconds = clock.Elapsed.TotalSeconds;
+                    if (!await model.IsLoadedAsync(ct))
+                    {
+                        if (choice.IsChat) cap = await CapWindowAsync(choice, ct);
+                        await model.LoadAsync(ct);
+                    }
+                    loaded = new LoadedModel { Model = model, Choice = choice, WasCached = cached, LoadSeconds = clock.Elapsed.TotalSeconds };
+                    if (cap is not null) loaded.ContextTokens = cap.Window;
+                    if (loaded.ContextTokens is not > 0) loaded.ContextTokens = await ModelWindow.ReadAsync(model, ct);
+                    if (choice.IsChat)
+                    {
+                        // The warm-up runs before the build's own config goes back, so a runtime that reads it on first use still sees the cap.
+                        progress?.Invoke($"Warming up {choice.Title}...");
+                        clock.Restart();
+                        await GenerateCoreAsync(loaded, "", "Reply with OK.", new GenOptions { MaxTokens = 4, AllowEmpty = true, Temperature = 0 }, null, ct);
+                        loaded.WarmSeconds = clock.Elapsed.TotalSeconds;
+                    }
                 }
+                finally { if (cap is not null) PutBackWindow(choice, cap); }
                 lock (_loaded) _loaded[choice.VariantId] = loaded;
                 Log($"Loaded {choice.VariantId} on {choice.Device}/{choice.EpLabel}: load {loaded.LoadSeconds:0.0} s, warm {loaded.WarmSeconds:0.0} s");
                 return loaded;
@@ -68,6 +80,39 @@ public sealed partial class FoundryEngine
             }
         }
         finally { _modelGate.Release(); }
+    }
+
+    /// <summary>
+    /// Gives a chat build on the GPU or CPU the context window <see cref="KvRule"/> allows for this load (see <see cref="ModelWindow.Cap"/>):
+    /// ONNX Runtime GenAI reserves the KV cache for the whole window, so a 128K window would take more memory than the plan counted.
+    /// Never stops a load: a build it cannot read or write loads as it shipped.
+    /// </summary>
+    private async Task<WindowCap?> CapWindowAsync(ResolvedModel choice, CancellationToken ct)
+    {
+        string laneId = choice.Device.ToLowerInvariant();
+        if (laneId == "npu") return null;
+        try
+        {
+            string folder = await choice.Variant.GetPathAsync(ct);
+            if (string.IsNullOrWhiteSpace(folder)) return null;
+            var cap = ModelWindow.Cap(folder, Service.Catalog.KvCache, laneId);
+            if (cap is not null)
+                Log($"Context window for {choice.VariantId}: {cap.Plan.Window:N0} tokens for this load instead of the build's {cap.Plan.BuildWindow:N0}, " +
+                    $"so its KV cache takes {cap.Plan.KvGb:0.00} GB instead of {cap.Plan.BuildKvGb:0.00} GB.");
+            return cap;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            Log($"Context window for {choice.VariantId} left as the build ships it: {exception.Message}");
+            return null;
+        }
+    }
+
+    private void PutBackWindow(ResolvedModel choice, WindowCap cap)
+    {
+        try { if (cap.Restore()) Log($"Put back the build's own genai_config.json for {choice.VariantId}; the loaded model keeps {cap.Window:N0} tokens."); }
+        catch (Exception exception) { Log($"Could not put back genai_config.json for {choice.VariantId} ({exception.Message}). The next load or --restore-windows puts it back."); }
     }
 
     /// <summary>

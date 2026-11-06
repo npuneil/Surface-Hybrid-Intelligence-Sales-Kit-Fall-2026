@@ -1,7 +1,8 @@
 namespace SurfaceDeviceKit;
 
 /// <summary>Chooses models. For each lane the catalog's candidates are walked strongest to weakest, and a model stays on the ladder
-/// only if its class is allowed on that lane and its weights (times the load overhead) fit the lane's memory budget.
+/// only if its class is allowed on that lane, the lane's vendor has a build of it, and its weights (times the load overhead) plus its
+/// KV cache at the window the kit gives it fit the lane's memory budget.
 /// The Foundry Local adapter re-checks the result against the live catalog before anything loads.</summary>
 public static class Planner
 {
@@ -29,8 +30,9 @@ public static class Planner
             {
                 if (!catalog.Models.TryGetValue(alias, out var model)) continue;
                 if (catalog.ModelClasses.Rank(model.Class) > cap) continue;
+                if (!model.HasBuildOn(lane.Id, lane.Vendor)) continue;
                 if (model.SizeFor(lane.Id) is not { } size) continue;
-                double required = catalog.LoadCost(size.Gb);
+                double required = catalog.LoadCost(model, lane.Id, size.Gb);
                 if (required > lane.BudgetGb) continue;
                 ladder.Add(new ModelChoice(alias, model.Title, model.Class, model.Params,
                     Classifier.R(size.Gb), size.Estimated, Classifier.R(required)));

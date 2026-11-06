@@ -120,6 +120,9 @@ public sealed record GenOptions
     /// The runtime then only lets the model emit text that matches, so a small model cannot return broken JSON.</summary>
     public string? GuidanceType { get; init; }
     public string? GuidanceData { get; init; }
+    /// <summary>"low", "medium" or "high" for reasoning models whose chat template takes it (gpt-oss renders it into its system
+    /// message, where an instruction in the prompt cannot override the template's default). Sent as chat_template_kwargs.</summary>
+    public string? ReasoningEffort { get; init; }
 }
 
 /// <summary>Everything measured about one generation. Tokens come from the runtime's usage report when it gives one;
@@ -142,7 +145,11 @@ public sealed record GenerationResult(
     };
 }
 
-public sealed class ModelOutputException(string message) : Exception(message);
+public sealed class ModelOutputException(string message, string? detail = null) : Exception(message)
+{
+    /// <summary>What the runtime produced instead of an answer, for the log.</summary>
+    public string? Detail { get; } = detail;
+}
 
 /// <summary>The model is not on this PC and downloads are off.</summary>
 public sealed class DownloadRequiredException(ResolvedModel model)

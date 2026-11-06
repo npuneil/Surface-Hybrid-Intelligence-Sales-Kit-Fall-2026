@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-    Adds a Start menu shortcut (and with -Desktop, a desktop shortcut) for the Surface Hybrid Intelligence Sales Kit.
+    Adds a Start menu shortcut (and with -Desktop, a desktop shortcut) for the Surface Hybrid Intelligence - Sales Kit Fall 2026.
 
 .DESCRIPTION
-    Finds SurfaceSalesKit.exe next to this script (a published kit folder), else in the repo's Release build, else in
+    Finds SurfaceSalesKitFall2026.exe next to this script (a published kit folder), else in the repo's Release build, else in
     a silicon package in the repo's dist folder for this PC's processor. The shortcut carries the app's identity, so
     the running kit groups under it on the taskbar.
 
@@ -18,25 +18,25 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$name = 'Surface Hybrid Intelligence Sales Kit'
-$appId = 'Microsoft.Surface.HybridIntelligence.SalesKit'
+$name = 'Surface Hybrid Intelligence - Sales Kit Fall 2026'
+$appId = 'Microsoft.Surface.HybridIntelligence.SalesKit.Fall2026'
 
 function Find-KitExe {
-    $nearby = Join-Path $PSScriptRoot 'SurfaceSalesKit.exe'
+    $nearby = Join-Path $PSScriptRoot 'SurfaceSalesKitFall2026.exe'
     if (Test-Path $nearby) { return $nearby }
     $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     $rid = if ($arch -eq 'ARM64') { 'win-arm64' } else { 'win-x64' }
     $platform = if ($arch -eq 'ARM64') { 'ARM64' } else { 'x64' }
     $root = Split-Path $PSScriptRoot -Parent
-    # A developer build first, then a silicon package for this processor (dist\SurfaceSalesKit-<silicon>-<arch>).
-    $candidates = @(Join-Path $root "src\SalesKit\bin\$platform\Release\net10.0-windows10.0.26100.0\$rid\SurfaceSalesKit.exe")
-    $candidates += @(Get-ChildItem (Join-Path $root 'dist') -Directory -Filter "SurfaceSalesKit-*-$($rid.Substring(4))" -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notlike 'SurfaceSalesKit-win-*' } |
-            ForEach-Object { Join-Path $_.FullName 'SurfaceSalesKit.exe' })
+    # A developer build first, then a silicon package for this processor (dist\SurfaceSalesKitFall2026-<silicon>-<arch>).
+    $candidates = @(Join-Path $root "src\SalesKit\bin\$platform\Release\net10.0-windows10.0.26100.0\$rid\SurfaceSalesKitFall2026.exe")
+    $candidates += @(Get-ChildItem (Join-Path $root 'dist') -Directory -Filter "SurfaceSalesKitFall2026-*-$($rid.Substring(4))" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notlike 'SurfaceSalesKitFall2026-win-*' } |
+            ForEach-Object { Join-Path $_.FullName 'SurfaceSalesKitFall2026.exe' })
     foreach ($candidate in $candidates) {
         if (Test-Path $candidate) { return $candidate }
     }
-    throw 'SurfaceSalesKit.exe not found. Run tools\Build-Kit.ps1 first, or pass -Exe.'
+    throw 'SurfaceSalesKitFall2026.exe not found. Run tools\Build-Kit.ps1 first, or pass -Exe.'
 }
 
 try {
@@ -88,7 +88,7 @@ public static class SalesKitShortcut {
         $shortcut.TargetPath = $Exe
         $shortcut.WorkingDirectory = Split-Path $Exe -Parent
         $shortcut.IconLocation = "$Exe,0"
-        $shortcut.Description = 'Surface Hybrid Intelligence Sales Kit: live local AI demos for this Surface'
+        $shortcut.Description = 'Surface Hybrid Intelligence - Sales Kit Fall 2026: live local AI demos for this Surface'
         $shortcut.Save()
         [SalesKitShortcut]::SetAppId($path, $appId)
         Write-Host "Shortcut: $path"

@@ -8,7 +8,7 @@ internal sealed record Placement(
 {
     internal string Key => MemoryLedger.Key(Alias, Lane);
 
-    internal string Summary => $"{Title} on the {Device} ({Ep})";
+    internal string Summary => $"{Title} on {LoadedModel.OnChip(Device, Ep)}";
 
     internal JsonObject Describe() => new()
     {
@@ -39,11 +39,24 @@ internal sealed class MemoryLedger
 /// <summary>
 /// Which model each demo role tries on which lane, best first. The NPU demo stays on the NPU, code generation stays on an NVIDIA GPU,
 /// and everyday drafting takes the device's preferred lane (the NPU first on Copilot+ PCs). Roles are planned together so the models
-/// a device loads at once fit in its memory: the NPU demo first, then code, then drafting (which reuses a model already placed).
+/// a device loads at once fit in its memory: the NPU demo first, then code, then drafting (which reuses a model already placed), then
+/// the industry workflows, which take the biggest general model left room for on an NVIDIA GPU and otherwise Phi-4-mini, shared with
+/// drafting where drafting runs it. Where Phi-4-mini doesn't fit, they are greyed. Each model counts its weights, runtime overhead and
+/// its KV cache at the context window the kit gives it on that lane (see <see cref="Dk.KvRule"/>).
 /// </summary>
 internal static class RoleCatalog
 {
-    internal static readonly string[] PlanOrder = ["npu", "code", "draft"];
+    internal static readonly string[] PlanOrder = ["npu", "code", "draft", "industry"];
+
+    /// <summary>General models for the industry workflows on an NVIDIA GPU, biggest first.</summary>
+    internal static readonly string[] IndustryModels = ["gpt-oss-20b", "qwen2.5-14b", "qwen2.5-7b"];
+
+    /// <summary>The smallest model the industry workflows run, on any lane. The smaller drafting models left key details out in live
+    /// tests, even on a second try: Phi-3.5-mini in 2 of the 8 workflows, Qwen2.5 0.5B in all 8.</summary>
+    internal const string IndustrySmallest = "phi-4-mini";
+
+    /// <summary>Models that failed the industry workflows in live tests; the self-test checks no ladder offers them.</summary>
+    internal static readonly string[] FailedIndustry = ["phi-3.5-mini", "qwen2.5-0.5b"];
 
     internal static readonly string[] NpuModels = ["phi-4-mini", "phi-3.5-mini", "qwen2.5-1.5b", "qwen2.5-0.5b"];
 
@@ -59,6 +72,7 @@ internal static class RoleCatalog
         "draft" => "Everyday drafting",
         "npu" => "NPU demo",
         "code" => "Code generation",
+        "industry" => "Industry workflows",
         _ => role,
     };
 
@@ -86,6 +100,9 @@ internal static class RoleCatalog
             "npu" => from lane in lanes.Where(l => forcedLane is not null || l.Id == "npu") from alias in NpuModels select (alias, lane),
             "code" => from lane in lanes.Where(l => forcedLane is not null || IsCodeLane(l)) from alias in CodeModels select (alias, lane),
             "draft" => (from lane in lanes from alias in DraftModels select (alias, lane)).Concat(from lane in lanes select (DraftFallback, lane)),
+            // Planned after drafting, so where drafting runs Phi-4-mini, the workflows share it.
+            "industry" => (from lane in lanes.Where(l => forcedLane is not null || IsCodeLane(l)) from alias in IndustryModels select (alias, lane))
+                .Concat(from lane in lanes select (IndustrySmallest, lane)),
             _ => [],
         };
         foreach (var (alias, lane) in pairs)
@@ -108,8 +125,10 @@ internal static class RoleCatalog
             {
                 var lane = profile.Lane(laneId)!;
                 var spec = catalog.Models[alias];
+                // The live engine finds a missing build in the live catalog; the catalog alone needs the list.
+                if (!spec.HasBuildOn(laneId, lane.Vendor)) continue;
                 if (spec.SizeFor(laneId) is not { } size) continue;
-                double required = Math.Round(catalog.LoadCost(size.Gb), 2, MidpointRounding.AwayFromZero);
+                double required = Math.Round(catalog.LoadCost(spec, laneId, size.Gb), 2, MidpointRounding.AwayFromZero);
                 string key = MemoryLedger.Key(alias, laneId);
                 if (required > lane.BudgetGb + 1e-9 || !ledger.Fits(key, lane, required)) continue;
                 ledger.Hold(key, lane, required);

@@ -61,10 +61,11 @@ public static class DeviceKitSelfTest
         Expect("nvidia-n1x-128", "gpu-first", "builder", "gpu", "qwen2.5-coder-14b");
         Expect("nvidia-n1x-64", "gpu-first", "builder", "gpu", "qwen2.5-coder-14b");
         Expect("nvidia-n1x-32", "gpu-first", "builder", "gpu", "qwen2.5-coder-14b");
+        Expect("nvidia-n1x-24", "gpu-first", "builder", "gpu", "phi-4-mini");
         Expect("nvidia-dgpu-64", "gpu-first", "gpu", "gpu", "qwen2.5-7b");
         Expect("nvidia-dgpu-32", "gpu-first", "gpu", "gpu", "qwen2.5-7b");
         Expect("nvidia-dgpu-24", "gpu-first", "gpu", "gpu", "qwen2.5-7b");
-        Expect("nvidia-dgpu-16", "gpu-first", "gpu", "gpu", "phi-4-mini");
+        Expect("nvidia-dgpu-16", "gpu-first", "gpu", "gpu", "qwen2.5-1.5b");
         Expect("snapdragon-x-elite-64", "npu-first", "copilot-plus", "npu", "qwen2.5-7b");
         Expect("snapdragon-x-elite-16", "npu-first", "copilot-plus", "npu", "qwen2.5-7b");
         Expect("snapdragon-x2-plus-8", "npu-first", "npu", "npu", "qwen2.5-0.5b");
@@ -84,6 +85,42 @@ public static class DeviceKitSelfTest
         Check("16 GB CPU lane budget: phi-4-mini fits, qwen2.5-7b does not",
             reports["snapdragon-x-elite-16-emulated"].Plans["chat"].Lanes.First(l => l.Lane == "cpu").Ladder.Select(m => m.Alias).ToList() is var cpuChat
             && cpuChat.Contains("phi-4-mini") && !cpuChat.Contains("qwen2.5-7b"), "");
+
+        // KV cache: windows and costs worked out by hand from each model's config (layers x KV heads x head size, 2 bytes a value on a
+        // GPU or NPU and 4 on the CPU) and the catalog's rule.
+        var kvMissing = catalog.Workloads.Values.SelectMany(w => w.Candidates).Distinct()
+            .Where(a => catalog.Models.TryGetValue(a, out var m) && m.Task == "chat" && m.Kv is null).ToList();
+        Check("kv: every chat model a workload plans has a KV shape", kvMissing.Count == 0, string.Join(", ", kvMissing));
+        void Kv(string alias, string lane, long window, double cost)
+        {
+            var model = catalog.Models[alias];
+            var kv = catalog.KvFor(model, lane);
+            double got = model.SizeFor(lane) is { } size ? Math.Round(catalog.LoadCost(model, lane, size.Gb), 2, MidpointRounding.AwayFromZero) : -1;
+            Check($"kv: {alias} on the {lane}: {window} tokens, {cost:0.00} GB to load", kv?.Window == window && Math.Abs(got - cost) < 0.001,
+                $"got {kv?.Window} tokens, {got:0.00} GB");
+        }
+        Kv("phi-4-mini", "gpu", 8192, 5.64);
+        Kv("phi-4-mini", "cpu", 4096, 7.02);
+        Kv("phi-4-mini", "npu", 4096, 5.14);
+        Kv("qwen2.5-coder-14b", "gpu", 4096, 11.36);
+        Kv("gpt-oss-20b", "gpu", 16384, 14.01);
+        Kv("qwen2.5-7b", "cpu", 8192, 8.46);
+        Kv("qwen2.5-0.5b", "npu", 4096, 1.14);
+        Check("kv: the window never goes below the minimum or above the model's own",
+            KvRule.Window(catalog.KvCache, 131072, 1L << 30, false) == catalog.KvCache.MinWindow
+            && KvRule.Window(catalog.KvCache, 2048, 1L << 30, false) == 2048
+            && KvRule.Window(catalog.KvCache, 131072, 1024, false) == catalog.KvCache.MaxWindow
+            && KvRule.Window(catalog.KvCache, 131072, 1024, true) == catalog.KvCache.NpuWindow);
+        Check("kv: the model-free cost is unchanged", Math.Abs(catalog.LoadCost(4.0) - (4.0 * 1.15 + 0.5)) < 1e-9
+            && Math.Abs(catalog.LoadCost(null, "gpu", 4.0) - catalog.LoadCost(4.0)) < 1e-9);
+
+        // Foundry Local has no Phi-4 mini build for the Qualcomm NPU (it has one for Intel's), so Snapdragon NPU ladders skip it.
+        static List<string> NpuChat(DeviceReport r) => r.Plans["chat"].Lanes.First(l => l.Lane == "npu").Ladder.Select(m => m.Alias).ToList();
+        var snapdragonNpu = NpuChat(reports["snapdragon-x-elite-64"]);
+        var intelNpu = NpuChat(reports["intel-lunar-lake-32"]);
+        Check("snapdragon: no phi-4-mini on the Qualcomm NPU",
+            snapdragonNpu.Count > 0 && !snapdragonNpu.Contains("phi-4-mini"), string.Join(",", snapdragonNpu));
+        Check("intel: phi-4-mini stays on the Intel NPU", intelNpu.Contains("phi-4-mini"), string.Join(",", intelNpu));
         static string PackageById(string id) =>
             id.StartsWith("snapdragon-", StringComparison.Ordinal) ? SiliconPackage.SnapdragonArm64
             : id.StartsWith("nvidia-n1x-", StringComparison.Ordinal) ? SiliconPackage.NvidiaArm64

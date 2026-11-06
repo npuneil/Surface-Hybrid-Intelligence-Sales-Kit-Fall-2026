@@ -9,6 +9,10 @@ internal sealed record DemoSpec(
 /// <summary>The four live demos. Sample data is fictional (Contoso, Fabrikam); nothing in the kit calls a cloud service.</summary>
 internal static class Demos
 {
+    /// <summary>The longest input the demo and workflow boxes take. With the longest system prompt and answer it still fits the 4K-token
+    /// window the kit gives a model at the least (the self-test checks it).</summary>
+    internal const int MaxInputChars = 6000;
+
     internal const string RecapNotes =
         "Weekly account sync - Fabrikam renewal (internal only)\n" +
         "Attendees: Priya (account exec), Marcus (solution engineer), Jen (customer success)\n" +

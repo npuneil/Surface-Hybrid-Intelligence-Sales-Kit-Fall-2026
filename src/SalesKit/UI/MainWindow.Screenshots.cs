@@ -120,6 +120,85 @@ internal sealed partial class MainWindow
                 await CapturePageAsync(dir, "demos", "demo-" + spec.Id.ToString().ToLowerInvariant(), captures, Check, scrollToEnd: state.Available);
             }
 
+            // Industries: the model line, every chip and the workflow table; with --run-demos each workflow runs live and is captured.
+            await CapturePageAsync(dir, "industries", "industries", captures, Check);
+            Check("industries page shown", Find<TextBlock>(_root, "industries-title") is not null);
+            Check("industry model line", _industryModelText?.Text.Length > 20, _industryModelText?.Text ?? "missing");
+            foreach (var w in Industries.All)
+                Check($"industry chip {w.Id}", Find<Button>(_root, "industry-chip-" + w.Id) is not null);
+            foreach (string id in MemoryTiers.Ultra.SelectMany(t => t.Splits).Select(s => s.ProfileId).Concat(MemoryTiers.Npu.Select(n => n.ProfileId)))
+                Check($"workflow table row {id}", Find<TextBlock>(_root, "workflow-where-" + id)?.Text.Length > 3, Find<TextBlock>(_root, "workflow-where-" + id)?.Text ?? "missing");
+            foreach (var w in Industries.All)
+            {
+                SelectIndustry(w.Id);
+                await Task.Delay(400);
+                var view = _industryViews[w.Id];
+                Check($"{w.Id} workflow shown", Find<TextBlock>(_root, "industry-title")?.Text == w.Title, w.Title);
+                if (_assessment.Industry is null)
+                {
+                    Check($"{w.Id} says it is not on this Surface", view.Run is null && view.Input is null);
+                    continue;
+                }
+                Check($"{w.Id} model line", view.ModelLine?.Text.Length > 10, view.ModelLine?.Text ?? "missing");
+                if (!_options.RunDemos) continue;
+                view.Input!.Text = w.Preset.Text;
+                var run = Find<Button>(_root, "run-industry-" + w.Id);
+                Check($"{w.Id} run button enabled", run?.IsEnabled == true, view.ModelLine?.Text ?? "");
+                if (run?.IsEnabled != true) continue;
+                async Task RunAndWaitAsync()
+                {
+                    Invoke(run);
+                    await Task.Delay(300);
+                    var until = DateTime.UtcNow.AddMinutes(8);
+                    while ((_demoBusy || view.Cts is not null) && DateTime.UtcNow < until) await Task.Delay(400);
+                }
+                await RunAndWaitAsync();
+                // A draft that leaves out a key detail says "Run it again", so the check does that once, as a seller would.
+                IndustryRun? first = null;
+                if (view.Error is null && view.Last is { Ok: false, Missing.Length: > 0 } missed)
+                {
+                    first = missed;
+                    await RunAndWaitAsync();
+                }
+                Check($"{w.Id} ran", view.Error is null && view.Last?.Ok == true, (view.Error ?? view.Last?.Note ?? "no result") +
+                    (first is null ? "" : $" (second try; the first missed: {string.Join(", ", first.Missing)})"));
+                if (view.Last is { } last)
+                {
+                    var node = last.Describe();
+                    if (first is not null) node["firstTry"] = first.Describe();
+                    runs.Add(node);
+                    Check($"{w.Id} draft shown", view.Output!.Text.Length > 80 && !view.Output.Text.Contains("<|", StringComparison.Ordinal)
+                        && view.Metrics!.Text.Contains(" on the ", StringComparison.Ordinal), view.Metrics!.Text);
+                }
+                await CapturePageAsync(dir, "industries", "industry-" + w.Id, captures, Check, focus: view.Root);
+            }
+
+            // Memory tiers: every Surface Laptop Ultra size and split, the Intel and Snapdragon cards, and at most one "This Surface" mark.
+            await CapturePageAsync(dir, "tiers", "tiers", captures, Check);
+            Check("memory tiers page shown", Find<TextBlock>(_root, "tiers-title") is not null);
+            string thisText = Find<TextBlock>(_root, "tiers-this-text")?.Text ?? "";
+            Check("this Surface's memory explained", thisText.Length > 30, thisText);
+            Check("say-this headlines", Find<Border>(_root, "tiers-say") is not null);
+            Check("planning estimates shown", Find<TextBlock>(_root, "tiers-estimates")?.Text == MemoryTiers.Estimates);
+            int marks = 0;
+            string? marked = null;
+            foreach (var t in MemoryTiers.Ultra)
+            {
+                Check($"tier card {t.InstalledGb} GB", Find<Border>(_root, $"tier-card-{t.InstalledGb}") is not null);
+                foreach (var s in t.Splits)
+                {
+                    foreach (string row in new[] { "gpu", "code", "industry" })
+                        Check($"tier {s.ProfileId} {row} row", Find<TextBlock>(_root, $"tier-{s.ProfileId}-{row}")?.Text.Length > 3,
+                            Find<TextBlock>(_root, $"tier-{s.ProfileId}-{row}")?.Text ?? "missing");
+                    if (Find<FrameworkElement>(_root, "tier-this-" + s.ProfileId) is not null) (marks, marked) = (marks + 1, s.ProfileId);
+                }
+            }
+            foreach (var n in MemoryTiers.Npu)
+                Check($"NPU card {n.ProfileId}", Find<Border>(_root, "npu-tier-" + n.ProfileId) is not null);
+            string? simulatedSplit = MemoryTiers.Ultra.SelectMany(t => t.Splits).Select(s => s.ProfileId)
+                .FirstOrDefault(id => string.Equals(id, SampleId, StringComparison.OrdinalIgnoreCase));
+            Check("at most one split marked This Surface", simulatedSplit is null ? marks <= 1 : marks == 1 && marked == simulatedSplit, marked ?? "none");
+
             // Talk track
             await CapturePageAsync(dir, "talk", "talk", captures, Check);
             Check("talk track shown", Find<TextBlock>(_root, "talk-title") is not null);
@@ -151,8 +230,10 @@ internal sealed partial class MainWindow
         Exit(failed == 0 ? 0 : 1);
     }
 
-    /// <summary>Shows a page and renders it; long pages are captured in several parts, scrolling between them.</summary>
-    private async Task CapturePageAsync(string dir, string tag, string name, JsonArray captures, Action<string, bool, string> check, bool scrollToEnd = false)
+    /// <summary>Shows a page and renders it; long pages are captured in several parts, scrolling between them. With a focus element,
+    /// one capture with that element at the top.</summary>
+    private async Task CapturePageAsync(string dir, string tag, string name, JsonArray captures, Action<string, bool, string> check,
+        bool scrollToEnd = false, FrameworkElement? focus = null)
     {
         Navigate(tag);
         await Task.Delay(800);
@@ -163,8 +244,15 @@ internal sealed partial class MainWindow
             scroller.ChangeView(null, 0, null, true);
             await Task.Delay(300);
             double step = Math.Max(200, scroller.ViewportHeight * 0.9);
-            parts = scroller.ScrollableHeight <= 4 ? 1 : Math.Min(5, 1 + (int)Math.Ceiling(scroller.ScrollableHeight / step));
-            if (scrollToEnd && parts > 1)
+            parts = scroller.ScrollableHeight <= 4 ? 1 : Math.Min(MaxCaptureParts, 1 + (int)Math.Ceiling(scroller.ScrollableHeight / step));
+            if (focus is not null && parts > 1 && scroller.Content is UIElement content)
+            {
+                double top = focus.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                scroller.ChangeView(null, Math.Clamp(top - 16, 0, scroller.ScrollableHeight), null, true);
+                await Task.Delay(500);
+                parts = 1;
+            }
+            else if (scrollToEnd && parts > 1)
             {
                 // Demo pages: one capture with the result in view is enough.
                 scroller.ChangeView(null, scroller.ScrollableHeight, null, true);
@@ -176,7 +264,9 @@ internal sealed partial class MainWindow
         {
             if (i > 0)
             {
-                scroller!.ChangeView(null, Math.Min(scroller.ScrollableHeight, i * Math.Max(200, scroller.ViewportHeight * 0.9)), null, true);
+                // The last part always shows the end of the page, even when the cap skips some of the middle.
+                double offset = i == parts - 1 ? scroller!.ScrollableHeight : Math.Min(scroller!.ScrollableHeight, i * Math.Max(200, scroller.ViewportHeight * 0.9));
+                scroller.ChangeView(null, offset, null, true);
                 await Task.Delay(500);
             }
             string file = $"{Profile}-{++_shot:00}-{name}{(parts > 1 ? $"-{i + 1}" : "")}.png";
@@ -194,6 +284,8 @@ internal sealed partial class MainWindow
         }
         scroller?.ChangeView(null, 0, null, true);
     }
+
+    private const int MaxCaptureParts = 8;
 
     private static readonly TimeSpan RenderTimeout = TimeSpan.FromSeconds(60);
 

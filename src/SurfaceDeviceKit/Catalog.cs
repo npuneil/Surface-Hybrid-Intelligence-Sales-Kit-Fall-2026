@@ -118,6 +118,12 @@ public sealed class ModelSpec
     public bool Thinks { get; set; }
     public bool Tools { get; set; }
     public ModelSizes SizeMb { get; set; } = new();
+    /// <summary>KV cache shape (see the catalog's kvCache note). Null for models planned on their weights and runtime overhead only.</summary>
+    public KvShape? Kv { get; set; }
+    /// <summary>"lane/vendor" pairs the live Foundry Local catalog has no build for, for example "npu/qualcomm".</summary>
+    public List<string> NoBuild { get; set; } = [];
+
+    public bool HasBuildOn(string laneId, string vendor) => !NoBuild.Contains($"{laneId}/{vendor}", StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Weight file size for a lane. NPU packages are not in the static catalog, so the GPU size stands in and the result is flagged as an estimate.</summary>
     public (double Gb, bool Estimated)? SizeFor(string laneId)
@@ -151,6 +157,7 @@ public sealed class Catalog
     public double TierTolerance { get; set; } = 0.08;
     public Thresholds Thresholds { get; set; } = new();
     public BudgetSection Budget { get; set; } = new();
+    public KvCacheSection KvCache { get; set; } = new();
     public ModelClassSection ModelClasses { get; set; } = new();
     public Dictionary<string, LaneSpec> Lanes { get; set; } = [];
     public Dictionary<string, List<string>> LaneOrder { get; set; } = [];
@@ -214,5 +221,18 @@ public sealed class Catalog
         return tier;
     }
 
+    /// <summary>Weights plus runtime overhead, without a KV cache. Use the model-aware overload for chat models.</summary>
     public double LoadCost(double sizeGb) => sizeGb * Budget.Overhead.Multiplier + Budget.Overhead.ConstantGb;
+
+    /// <summary>What a model needs to load on a lane: weights, runtime overhead and its KV cache at the window <see cref="KvRule"/> gives it there.</summary>
+    public double LoadCost(ModelSpec? model, string laneId, double sizeGb) => LoadCost(sizeGb) + (KvFor(model, laneId)?.Gb ?? 0);
+
+    /// <summary>The context window the kit gives a model on a lane and the GiB its KV cache then takes; null when the catalog has no KV shape for it.</summary>
+    public (long Window, double Gb)? KvFor(ModelSpec? model, string laneId)
+    {
+        if (model?.Kv is not { } kv) return null;
+        long perToken = KvRule.BytesPerToken(kv.Layers, kv.KvHeads, kv.HeadSize, KvRule.BytesPerValue(KvCache, laneId));
+        long window = KvRule.Window(KvCache, kv.Window, perToken, laneId == "npu");
+        return (window, KvRule.Gb(window, perToken));
+    }
 }

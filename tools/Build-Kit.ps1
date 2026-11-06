@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Publishes the Surface Hybrid Intelligence Sales Kit as one self-contained package per silicon family.
+    Publishes the Surface Hybrid Intelligence - Sales Kit Fall 2026 as one self-contained package per silicon family.
 
 .DESCRIPTION
     Snapdragon-arm64  Surface Pro and Surface Laptop with Snapdragon X or X2, and Surface Pro 9 with 5G (Microsoft SQ3)
@@ -11,14 +11,15 @@
     The two Arm64 packages hold the same app, and so do the two x64 packages. The family stamped into each (KitSilicon)
     sets the notes it shows and the package its probe reports, so a tester can tell at once whether a PC got the right one.
 
-    1. Publishes a self-contained Release build per package to dist\SurfaceSalesKit-<package>\, so a Surface needs no
+    1. Publishes a self-contained Release build per package to dist\SurfaceSalesKitFall2026-<package>\, so a Surface needs no
        .NET or Windows App SDK install. Publishing a package first removes its old folder and zip.
     2. Adds Test-ThisPC.cmd (the one-click check for testers), Install-Shortcut and Test-Kit (each with a .cmd), the README,
-       docs\TEST-PLAN.md, and README-FIRST.txt, whose device list comes from the published app's own sample devices.
+       docs\TEST-PLAN.md, docs\SELLER-GUIDE.md, and README-FIRST.txt, whose device list comes from the published app's own
+       sample devices.
     3. Start check: runs the self-test, lists the sample devices, checks that the probe names the package, and opens the window
        on a sample device of the package's family, checking every page through UI Automation without taking focus.
        x64 packages run under emulation on Arm64 Windows; Arm64 packages can't run on x64 Windows, so they are skipped there.
-    4. With -Zip, writes dist\SurfaceSalesKit-<package>-<version>.zip as well.
+    4. With -Zip, writes dist\SurfaceSalesKitFall2026-<package>-<version>.zip as well.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Kit.ps1 -Zip
@@ -80,7 +81,7 @@ function Get-KitVersion {
 }
 
 function Assert-NotRunningFrom([string]$folder) {
-    $running = Get-Process -Name SurfaceSalesKit -ErrorAction SilentlyContinue | Where-Object {
+    $running = Get-Process -Name SurfaceSalesKitFall2026 -ErrorAction SilentlyContinue | Where-Object {
         try { $_.Path -and $_.Path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) } catch { $false }
     }
     if ($running) { throw "The kit is running from $folder (PID $(@($running.Id) -join ', ')). Close it and run this again." }
@@ -104,8 +105,8 @@ function Copy-KitFiles([string]$target) {
     }
     Write-Cmd (Join-Path $target 'Test-ThisPC.cmd') @(
         '@echo off'
-        'title Surface Hybrid Intelligence Sales Kit - test this PC'
-        'echo Testing the Surface Hybrid Intelligence Sales Kit on this PC.'
+        'title Surface Hybrid Intelligence - Sales Kit Fall 2026 - test this PC'
+        'echo Testing the Surface Hybrid Intelligence - Sales Kit Fall 2026 on this PC.'
         'echo The first run downloads the models this PC needs, so stay plugged in and on Wi-Fi.'
         'echo Kit windows open and close by themselves. Leave the PC alone until this window says READY or NOT READY.'
         'echo.'
@@ -116,8 +117,10 @@ function Copy-KitFiles([string]$target) {
         'exit /b %KIT_EXIT%'
     )
     Copy-Item (Join-Path $root 'README.md') $target -Force
-    $plan = Join-Path $root 'docs\TEST-PLAN.md'
-    if (Test-Path $plan) { Copy-Item $plan $target -Force }
+    foreach ($doc in 'TEST-PLAN.md', 'SELLER-GUIDE.md') {
+        $path = Join-Path $root "docs\$doc"
+        if (Test-Path $path) { Copy-Item $path $target -Force }
+    }
 }
 
 function Format-Placement([string]$placement) {
@@ -126,15 +129,20 @@ function Format-Placement([string]$placement) {
     return "$model on the $($lane.ToUpperInvariant())"
 }
 
+function Format-Industry([string]$industry, [string]$draft) {
+    if ($industry -and $industry -eq $draft) { return 'the everyday model, shared' }
+    return Format-Placement $industry
+}
+
 function Write-ReadmeFirst([string]$target, [string]$name, [string]$version, [object[]]$profiles) {
     $info = $packages[$name]
     $lines = @(
-        "Surface Hybrid Intelligence Sales Kit $version"
+        "Surface Hybrid Intelligence - Sales Kit Fall 2026 $version"
         "$($info.Title) package ($name)"
         ''
         'FOR THESE SURFACES'
         "  $($info.For)"
-        '  Not sure? Open SurfaceSalesKit.exe: the Your Surface page names the package this PC takes, and Test-ThisPC.cmd checks it.'
+        '  Not sure? Open SurfaceSalesKitFall2026.exe: the Your Surface page names the package this PC takes, and Test-ThisPC.cmd checks it.'
         ''
         'BEFORE YOU EXTRACT'
         '  Right-click the zip, select Properties, tick Unblock, then OK. The kit is not code-signed yet, so without this'
@@ -145,11 +153,11 @@ function Write-ReadmeFirst([string]$target, [string]$name, [string]$version, [ob
         '  1. Plug in, join Wi-Fi, and close apps that use the GPU or NPU.'
         '  2. Double-click Test-ThisPC.cmd. The first run downloads the models this PC needs from Foundry Local (several GB).'
         '     Kit windows open and close by themselves. Leave the PC alone until the window says READY or NOT READY.'
-        '  3. Send back the results zip it saves to the Desktop: SurfaceSalesKit-results-<PC>-<time>.zip.'
+        '  3. Send back the results zip it saves to the Desktop: SurfaceSalesKitFall2026-results-<PC>-<time>.zip.'
         '  TEST-PLAN.md has the full plan and what to look for on each Surface.'
         ''
         'PRESENT'
-        '  Double-click Install-Shortcut.cmd once to add the kit to Start, or open SurfaceSalesKit.exe.'
+        '  Double-click Install-Shortcut.cmd once to add the kit to Start, or open SurfaceSalesKitFall2026.exe.'
         '  Before the meeting, open Your Surface and select Get ready until the header shows Local AI ready.'
         '  After that the demos run offline.'
     )
@@ -167,6 +175,7 @@ function Write-ReadmeFirst([string]$target, [string]$name, [string]$version, [ob
                 "  $($p.title)"
                 "      $($p.class); tiers Everyday $($marks[0]), Copilot+ $($marks[1]), Builder $($marks[2])"
                 "      NPU demo: $(Format-Placement $p.expected.npu). Code demo: $(Format-Placement $p.expected.code). Everyday model: $(Format-Placement $p.expected.draft)."
+                "      Industry workflows: $(Format-Industry $p.expected.industry $p.expected.draft)."
                 "      Sample device: $($p.id)"
             )
         }
@@ -200,7 +209,7 @@ function Get-SampleDevices([string]$exePath) {
 
 function Test-StartCheck([string]$name, [string]$exePath) {
     $folder = Split-Path $exePath -Parent
-    foreach ($required in 'SurfaceSalesKit.pri', 'App.xbf', 'Microsoft.UI.Xaml.Controls.pri') {
+    foreach ($required in 'SurfaceSalesKitFall2026.pri', 'App.xbf', 'Microsoft.UI.Xaml.Controls.pri') {
         if (-not (Test-Path (Join-Path $folder $required))) { throw "The $name package is missing $required, so its window can't open." }
     }
     $work = Join-Path $env:TEMP "saleskit-check-$name"
@@ -233,24 +242,24 @@ $dotnetExe = Find-Dotnet
 $version = Get-KitVersion
 $armWindows = (Get-CimInstance Win32_OperatingSystem).OSArchitecture -match 'ARM'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
-Write-Host "Surface Hybrid Intelligence Sales Kit $version  (.NET: $dotnetExe)"
+Write-Host "Surface Hybrid Intelligence - Sales Kit Fall 2026 $version  (.NET: $dotnetExe)"
 
 $built = @()
 foreach ($name in $Package) {
     $family, $arch = $name -split '-', 2
     $rid = "win-$arch"
     $platform = if ($arch -eq 'arm64') { 'ARM64' } else { 'x64' }
-    $folder = Join-Path $Out "SurfaceSalesKit-$name"
+    $folder = Join-Path $Out "SurfaceSalesKitFall2026-$name"
     Assert-NotRunningFrom $folder
     if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
-    $zipPath = Join-Path $Out "SurfaceSalesKit-$name-$version.zip"
+    $zipPath = Join-Path $Out "SurfaceSalesKitFall2026-$name-$version.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
     Write-Host "Publishing $name..."
     & $dotnetExe publish $project -c Release -r $rid --self-contained true "-p:Platform=$platform" "-p:KitSilicon=$family" -o $folder -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $name (exit $LASTEXITCODE)." }
-    $exe = Join-Path $folder 'SurfaceSalesKit.exe'
-    if (-not (Test-Path $exe)) { throw "Publish for $name produced no SurfaceSalesKit.exe." }
+    $exe = Join-Path $folder 'SurfaceSalesKitFall2026.exe'
+    if (-not (Test-Path $exe)) { throw "Publish for $name produced no SurfaceSalesKitFall2026.exe." }
     Copy-KitFiles $folder
     $runnable = $arch -eq 'x64' -or $armWindows
 

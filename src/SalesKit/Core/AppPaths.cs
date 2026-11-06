@@ -8,7 +8,7 @@ internal static class AppPaths
     internal static string LocalAppData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     internal static string BaseDirectory => AppContext.BaseDirectory;
     internal static string AssetsDirectory => Path.Combine(BaseDirectory, "Assets");
-    internal static string DataRoot { get; private set; } = Path.Combine(LocalAppData, "SurfaceSalesKit");
+    internal static string DataRoot { get; private set; } = Path.Combine(LocalAppData, "SurfaceSalesKitFall2026");
     internal static string LogsDirectory => Ensure(Path.Combine(DataRoot, "logs"));
     internal static string LogFile => Path.Combine(LogsDirectory, $"kit-{DateTime.Now:yyyyMMdd}.log");
 

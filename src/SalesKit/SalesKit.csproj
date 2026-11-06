@@ -16,12 +16,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>SurfaceSalesKit</AssemblyName>
+    <AssemblyName>SurfaceSalesKitFall2026</AssemblyName>
     <RootNamespace>SalesKit</RootNamespace>
-    <Product>Surface Hybrid Intelligence Sales Kit</Product>
-    <AssemblyTitle>Surface Hybrid Intelligence Sales Kit</AssemblyTitle>
+    <Product>Surface Hybrid Intelligence - Sales Kit Fall 2026</Product>
+    <AssemblyTitle>Surface Hybrid Intelligence - Sales Kit Fall 2026</AssemblyTitle>
     <Company>Microsoft Surface</Company>
-    <Version>2.0.0</Version>
+    <Version>3.0.0</Version>
     <!-- The chip family this package is for: snapdragon, intel, nvidia or any. tools\Build-Kit.ps1 sets it per package,
          and the app tells the presenter when it runs on a different family. Detection itself never depends on it. -->
     <KitSilicon Condition="'$(KitSilicon)' == ''">any</KitSilicon>

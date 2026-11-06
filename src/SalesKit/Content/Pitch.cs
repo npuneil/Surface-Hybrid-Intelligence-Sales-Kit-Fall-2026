@@ -6,7 +6,7 @@ namespace SalesKit.Content;
 /// </summary>
 internal static class Pitch
 {
-    internal const string CheckedOn = "30 October 2026";
+    internal const string CheckedOn = "5 November 2026";
     internal const string Tagline = "Hybrid Intelligence";
 
     internal sealed record Source(string Id, string Title, string Url, string Supports);
@@ -56,10 +56,11 @@ internal static class Pitch
     internal static readonly string[] DemoFlow =
     [
         "Your Surface (30 s): \"The kit just read this PC: its CPU, GPU, NPU and memory, and which AI tiers it can show.\"",
-        "Meeting recap (60 s): run it, then point at the line under the answer: \"That ran here. Nothing went to the cloud.\"",
-        "Local or cloud? (60 s): click Everyday, Needs the web, then Private + big. \"Sensitive data stays local; the cloud gets only what it needs.\"",
-        "Your tier demo (90 s): Runs on the NPU on a Copilot+ PC, or Local code generation on a Surface Laptop Ultra.",
-        "Close (30 s): \"Every Surface does hybrid AI. Copilot+ PCs run AI on the NPU. Surface Laptop Ultra builds the models. One Microsoft stack manages it all.\"",
+        "Meeting recap (45 s): run it, then point at the line under the answer: \"That ran here. Nothing went to the cloud.\"",
+        "Local or cloud? (45 s): click Everyday, Needs the web, then Private + big. \"Sensitive data stays local; the cloud gets only what it needs.\"",
+        "Industry workflow (60 s): on Industries, pick the customer's industry and run the sample. \"Their kind of notes, a draft for their people to review, and none of it left the PC.\"",
+        "Your tier demo (60 s): Runs on the NPU on a Copilot+ PC, or Local code generation on a Surface Laptop Ultra. On the Ultra, open Memory tiers to match the memory size to the models.",
+        "Close (30 s): \"Every Surface does hybrid AI. Copilot+ PCs run AI on the NPU. Surface Laptop Ultra builds the models: pick its memory for the biggest model the team needs. One Microsoft stack manages it all.\"",
     ];
 
     internal static readonly Term[] Glossary =
@@ -77,6 +78,7 @@ internal static class Pitch
         new("CUDA", "NVIDIA's platform for GPU computing, which many AI tools are built on. It runs natively on the Ultra; NVIDIA publishes no macOS installer.", ["S3", "S10"]),
         new("Copilot+ PC", "A Windows 11 PC with an NPU over 40 TOPS that unlocks extra on-device AI features. Some Surface models qualify only with 16 GB or more.", ["S5", "S6"]),
         new("Builder PC", "A new class of Windows PC with powerful silicon and unified memory for demanding local AI work. Surface Laptop Ultra is one.", ["S4"]),
+        new("GPU memory split", "How much of Surface Laptop Ultra's unified memory the GPU gets. Set it in the NVIDIA app; Windows keeps at least 16 GB, and a change takes effect after a restart.", ["S17", "S19"]),
     ];
 
     internal static readonly Objection[] Objections =
@@ -99,6 +101,23 @@ internal static class Pitch
         new("\"Is local AI governed?\"",
             "It runs on a managed Windows PC under the same Intune policies, and Purview data loss prevention also governs what Copilot can process in the cloud.",
             ["S11", "S13"]),
+        new("\"How much of the memory can the GPU use?\"",
+            "Up to 8 GB on 24 GB, 16 GB on 32 GB, 32 GB on 48 GB, 48 GB on 64 GB and 96 GB on 128 GB. Windows always keeps at least 16 GB. " +
+            "Set it in the NVIDIA app under System > Advanced, then restart. Memory tiers shows what each split runs.",
+            ["S17", "S18", "S19"]),
+        new("\"What about Intel and Snapdragon Surfaces?\"",
+            "Yes, they run local AI on the NPU. Snapdragon X2 Surfaces have an NPU rated up to 80 TOPS, and Intel Core Ultra (Series 3) Surfaces up to 47 or 50 TOPS, by chip. " +
+            "With 16 GB or more, the kit runs Phi-4 mini on Intel NPUs, shared by the industry workflows, and Phi-3.5 mini on Snapdragon NPUs, with the workflows on " +
+            "Phi-4 mini on the GPU from 24 GB. Some Surfaces are Copilot+ PCs only with 16 GB or more, so confirm on the SKU.",
+            ["S20", "S21", "S22", "S23", "S5"]),
+        new("\"Which industries does the kit show?\"",
+            "Eight, one everyday job each: financial services, healthcare, retail, manufacturing, energy and utilities, public sector, legal and education. " +
+            "They run live on the Surface with fictional data, and each answer is a draft for a professional to review.",
+            ["S7"]),
+        new("\"Can the Ultra run a model like gpt-oss-20b?\"",
+            "Yes. Microsoft brought a GPU-optimized gpt-oss-20b to Windows in Foundry Local, and the kit loads it next to the code and drafting models " +
+            "from 64 GB with the NVIDIA app maximum, or at 128 GB by default. Memory tiers shows every size.",
+            ["S24", "S17"]),
     ];
 
     internal static readonly string[] Dos =
@@ -108,6 +127,7 @@ internal static class Pitch
         "Pitch the pair: the Ultra builds, Copilot+ PCs run.",
         "Keep Copilot in the story. Hybrid means device and cloud.",
         "Say \"confirm on the SKU\" for Copilot+ status and memory options.",
+        "On Surface Laptop Ultra, use Memory tiers to match the memory size to the models the customer wants to run.",
     ];
 
     internal static readonly string[] Donts =
@@ -115,8 +135,9 @@ internal static class Pitch
         "Don't claim one Surface or chip beats another on speed; show the measured line instead.",
         "Don't promise battery or cost savings you can't show on the customer's numbers.",
         "Don't say local AI replaces the cloud.",
-        "Don't lead with Copilot+ for Surface Laptop Ultra; it is the Builder PC.",
+        "Don't lead with Copilot+ for Surface Laptop Ultra (it is the Builder PC) or Snapdragon X2 Plus Surfaces (lead with the NPU's TOPS).",
         "Don't quote TOPS for a specific SKU without its spec sheet.",
+        "Don't present an industry draft as a decision: a professional reviews it.",
     ];
 
     internal static readonly Source[] Sources =
@@ -153,6 +174,28 @@ internal static class Pitch
             "\"When experimentation happens locally, teams can ... reduce cloud dependency, and reserve cloud resources for the workloads that truly need them.\""),
         new("S16", "Convert a model with Foundry Toolkit for VS Code (Visual Studio Code docs)", "https://code.visualstudio.com/docs/intelligentapps/modelconversion",
             "Converts models to ONNX and quantizes them (for example INT4 or INT8) for NPU, GPU or CPU targets."),
+        new("S17", "NVIDIA RTX Spark N1X in test, AI page (ComputerBase, 15 Oct 2026, German)", "https://www.computerbase.de/artikel/notebooks/nvidia-rtx-spark-n1x-test.99679/seite-3",
+            "NVIDIA app GPU memory by installed memory, default (range): 24 GB 8 (4-8), 32 GB 14 (4-16), 48 GB 22 (4-32), 64 GB 30 (4-48), 128 GB 62 (4-96); at least 16 GB stays system memory; a change needs a restart."),
+        new("S18", "NVIDIA app release highlights (NVIDIA)", "https://www.nvidia.com/en-us/software/nvidia-app/release-highlights/",
+            "NVIDIA app 11.0.9 adds support for RTX Spark, including manual GPU memory allocation."),
+        new("S19", "Qwen3.8-27B on a Lenovo laptop: run it on RTX Spark, watch it in Azure Monitor (Microsoft Community Hub, 26 Oct 2026)",
+            "https://techcommunity.microsoft.com/blog/appsonazureblog/qwen3-8-27b-on-a-lenovo-laptop-run-it-on-rtx-spark-watch-it-in-azure-monitor/4567828",
+            "In the NVIDIA app, System > Advanced, Dedicated GPU Memory (GB) sets the GPU's share of memory; the change takes effect after a restart."),
+        new("S20", "Surface Laptop 13.8-inch and 15-inch, 8th Edition, with Snapdragon tech specs (Microsoft Learn)",
+            "https://learn.microsoft.com/en-us/surface/tech-specs/surface-laptop-138inch-15inch-8thedition-snapdragon",
+            "Snapdragon X2 Plus or X2 Elite with an NPU rated up to 80 TOPS; 16, 32 or 64 GB of memory."),
+        new("S21", "Surface Laptop 13-inch, 2nd Edition, with Snapdragon tech specs (Microsoft Learn)",
+            "https://learn.microsoft.com/en-us/surface/tech-specs/surface-laptop-13inch-2ndedition-snapdragon",
+            "Snapdragon X2 Plus (6-core) with an NPU rated up to 80 TOPS; 16 or 24 GB of memory."),
+        new("S22", "Surface Laptop 13-inch, 1st Edition, with Intel tech specs (Microsoft Learn)",
+            "https://learn.microsoft.com/en-us/surface/tech-specs/surface-laptop-13inch-1stedition-intel",
+            "Intel Core Ultra 5 325 with an NPU rated up to 47 TOPS; 8, 16 or 24 GB of memory; a Copilot+ PC only with 16 GB or more."),
+        new("S23", "Surface Laptop 13.8-inch and 15-inch, 8th Edition, with Intel tech specs (Microsoft Learn)",
+            "https://learn.microsoft.com/en-us/surface/tech-specs/surface-laptop-138inch-15inch-8thedition-intel",
+            "Intel Core Ultra 5 335 (NPU up to 47 TOPS), Core Ultra 7 366H or Core Ultra X7 368H (NPU up to 50 TOPS); 16, 32 or 64 GB of memory."),
+        new("S24", "Available today: gpt-oss-20B model on Windows with GPU acceleration (Windows Developer Blog, 5 Aug 2025)",
+            "https://blogs.windows.com/windowsdeveloper/2025/08/05/available-today-gpt-oss-20b-model-on-windows-with-gpu-acceleration-further-pushing-the-boundaries-on-the-edge/",
+            "Brings GPU-optimized gpt-oss-20B model variants to Windows devices; try it in Foundry Local or AI Toolkit."),
     ];
 
     /// <summary>Phrases the kit must never say: unsupported comparisons, unverified numbers and absolute claims.</summary>
@@ -174,6 +217,8 @@ internal static class Pitch
         foreach (var o in Objections) yield return ($"objection {o.Question}", o.Question + " " + o.Answer);
         foreach (var d in Dos) yield return ("do", d);
         foreach (var d in Demos.All) yield return ($"demo {d.Id}", string.Join(" ", d.Title, d.OneLiner, d.Say, d.WhereItRuns));
+        foreach (var item in Industries.AllText()) yield return item;
+        foreach (var item in MemoryTiers.AllText()) yield return item;
     }
 
     internal static IEnumerable<(string Where, string[] Ids)> Citations()
@@ -183,6 +228,7 @@ internal static class Pitch
         foreach (var s in FleetSteps) yield return ($"step {s.Title}", s.Sources);
         foreach (var g in Glossary) yield return ($"term {g.Word}", g.Sources);
         foreach (var o in Objections) yield return ($"objection {o.Question}", o.Sources);
+        foreach (var c in MemoryTiers.Citations()) yield return c;
     }
 
     internal static Source? Find(string id) => Sources.FirstOrDefault(s => s.Id == id);

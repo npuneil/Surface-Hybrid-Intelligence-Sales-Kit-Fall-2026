@@ -110,7 +110,11 @@ public sealed partial class FoundryEngine : IAsyncDisposable
             if (_catalog is null)
             {
                 Report(EngineState.Starting, "Starting Foundry Local...", progress);
-                if (AppDataDirectory.Length == 0) ChooseAppData();
+                if (AppDataDirectory.Length == 0)
+                {
+                    ChooseAppData();
+                    PutBackLeftoverWindows();
+                }
             }
             // NVIDIA's libraries must be in the process before Foundry Local loads the CUDA provider.
             await EnsureCudaAsync(allowDownload, progress, ct);
@@ -181,6 +185,17 @@ public sealed partial class FoundryEngine : IAsyncDisposable
             string models = Path.Combine(directory, "models");
             return Directory.Exists(models) && Directory.EnumerateFileSystemEntries(models).Any();
         }
+    }
+
+    /// <summary>Each load puts a capped genai_config.json back (see <see cref="ModelWindow.Cap"/>); this catches any left behind when the app was stopped mid-load.</summary>
+    private void PutBackLeftoverWindows()
+    {
+        try
+        {
+            foreach (string config in ModelWindow.RestoreAll([ModelCacheDirectory]))
+                Log($"Put back the build's own {config} (left capped by an earlier run that stopped mid-load).");
+        }
+        catch (Exception exception) { Log("Checking for capped context windows failed: " + exception.Message); }
     }
 
     private async Task EnsureCudaAsync(bool allowDownload, Action<string>? progress, CancellationToken ct)

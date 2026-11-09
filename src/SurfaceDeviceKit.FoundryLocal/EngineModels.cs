@@ -43,10 +43,12 @@ public sealed record ResolvedModel
     public double FileGb { get; init; }
     public double RequiredGb { get; init; }
     public bool Cached { get; init; }
-    /// <summary>What the model does, as Foundry Local names it: chat-completion, vision-language-chat, automatic-speech-recognition, embeddings.</summary>
+    /// <summary>What the model does, as Foundry Local names it: chat-completion, coding, vision-language-chat, automatic-speech-recognition, embeddings.</summary>
     public string Task { get; init; } = "";
-    /// <summary>True for models a chat session can talk to. Speech and embedding models are driven through their own clients.</summary>
-    public bool IsChat => Task.Length == 0 || Task.Contains("chat", StringComparison.OrdinalIgnoreCase);
+    /// <summary>True for models a chat session can talk to (chat and coding models). Speech and embedding models are driven through their own clients.</summary>
+    public bool IsChat => Task.Length == 0 || Task.Contains("chat", StringComparison.OrdinalIgnoreCase) || Task.Equals("coding", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Chat-template settings (a JSON object) sent with every request, from the catalog's chatTemplateKwargs.</summary>
+    public string? TemplateKwargs { get; init; }
     /// <summary>Context window the runtime reports, when it reports one.</summary>
     public long? ContextTokens { get; init; }
     internal IModel Variant { get; init; } = null!;

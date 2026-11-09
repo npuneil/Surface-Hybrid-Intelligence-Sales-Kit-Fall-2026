@@ -48,6 +48,17 @@ public sealed partial class FoundryEngine
         }
     }
 
+    /// <summary>The chat_template_kwargs JSON for one request: the model's own template settings (thinking off for Qwen3.8) and the
+    /// request's reasoning effort, or null when there are none. Values keep their JSON types: a chat template reads the string "false" as true.</summary>
+    public static string? ChatTemplateKwargs(string? modelKwargs, string? reasoningEffort)
+    {
+        var kwargs = modelKwargs is { Length: > 0 } && System.Text.Json.Nodes.JsonNode.Parse(modelKwargs) is System.Text.Json.Nodes.JsonObject own
+            ? own
+            : new System.Text.Json.Nodes.JsonObject();
+        if (reasoningEffort is { Length: > 0 }) kwargs["reasoning_effort"] = reasoningEffort;
+        return kwargs.Count > 0 ? kwargs.ToJsonString() : null;
+    }
+
     private static async Task<GenerationResult> GenerateCoreAsync(
         LoadedModel model, string system, string prompt, GenOptions options, Action<string>? onText, CancellationToken ct)
     {
@@ -63,8 +74,7 @@ public sealed partial class FoundryEngine
             extra["guidance_type"] = guidanceType;
             extra["guidance_data"] = guidanceData;
         }
-        if (options.ReasoningEffort is { Length: > 0 } effort)
-            extra["chat_template_kwargs"] = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { ["reasoning_effort"] = effort });
+        if (ChatTemplateKwargs(model.Choice.TemplateKwargs, options.ReasoningEffort) is { } templateKwargs) extra["chat_template_kwargs"] = templateKwargs;
         // AdditionalOptions must not be assigned at all (not even null) when there are none: the runtime rejects a null dictionary.
         session.SetOptions(extra.Count > 0 ? new RequestOptions { Search = search, AdditionalOptions = extra } : new RequestOptions { Search = search });
 
@@ -122,7 +132,7 @@ public sealed partial class FoundryEngine
 
         double total = clock.Elapsed.TotalSeconds;
         bool measured = usage is { CompletionTokens: > 0 };
-        int tokens = measured ? usage!.CompletionTokens : chunks;
+        int tokens = OutputTokens(model.Choice.Ep, measured ? usage!.CompletionTokens : 0, chunks);
         string answer = text.ToString().Trim();
         if (!cancelled && answer.Length == 0 && !options.AllowEmpty)
         {
@@ -138,4 +148,10 @@ public sealed partial class FoundryEngine
 
     /// <summary>gpt-oss models write in Harmony channels, which the runtime may stream as plain text.</summary>
     public static bool UsesHarmony(LoadedModel model) => model.Choice.Alias.StartsWith("gpt-oss", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Output tokens for the speed figures: the runtime's count when it gives one, else the streamed chunks. QNN builds also count
+    /// the padding of the last prefill window (a Snapdragon Surface Laptop reported 79 tokens for a 79-character answer), so their count is
+    /// capped at the streamed chunks.</summary>
+    public static int OutputTokens(string ep, int reported, int chunks) =>
+        reported <= 0 ? chunks : EngineFormat.NormEp(ep) == "qnn" ? Math.Min(reported, chunks) : reported;
 }

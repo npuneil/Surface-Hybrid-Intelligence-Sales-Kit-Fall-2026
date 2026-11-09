@@ -104,6 +104,7 @@ public static class DeviceKitSelfTest
         Kv("phi-4-mini", "npu", 4096, 5.14);
         Kv("qwen2.5-coder-14b", "gpu", 4096, 11.36);
         Kv("gpt-oss-20b", "gpu", 16384, 14.01);
+        Kv("qwen3.8-27b", "gpu", 16384, 22.09);
         Kv("qwen2.5-7b", "cpu", 8192, 8.46);
         Kv("qwen2.5-0.5b", "npu", 4096, 1.14);
         Check("kv: the window never goes below the minimum or above the model's own",

@@ -10,6 +10,8 @@
 
     The two Arm64 packages hold the same app, and so do the two x64 packages. The family stamped into each (KitSilicon)
     sets the notes it shows and the package its probe reports, so a tester can tell at once whether a PC got the right one.
+    NVIDIA-arm64 is built on Foundry Local 2.3.1, the first release that loads Qwen3.8 27B (a CUDA-only build); the others
+    stay on 2.1.0 until they are re-verified on their silicon.
 
     1. Publishes a self-contained Release build per package to dist\SurfaceSalesKitFall2026-<package>\, so a Surface needs no
        .NET or Windows App SDK install. Publishing a package first removes its old folder and zip.
@@ -46,15 +48,15 @@ $project = Join-Path $root 'src\SalesKit\SalesKit.csproj'
 if (-not $Out) { $Out = Join-Path $root 'dist' }
 $Out = [IO.Path]::GetFullPath($Out)
 
-# Who each package is for, and the sample device whose window the start check opens.
+# Who each package is for, the sample device whose window the start check opens, and the Foundry Local SDK it is built on.
 $packages = @{
-    'Snapdragon-arm64' = @{ Title = 'Snapdragon (Arm64)'; Sample = 'snapdragon-x-elite-16'
+    'Snapdragon-arm64' = @{ Title = 'Snapdragon (Arm64)'; Sample = 'snapdragon-x-elite-16'; FoundryLocal = '2.1.0'
         For = 'Surface Pro and Surface Laptop with Snapdragon X or Snapdragon X2, and Surface Pro 9 with 5G (Microsoft SQ3).' }
-    'Intel-x64'        = @{ Title = 'Intel (x64, also for AMD)'; Sample = 'intel-lunar-lake-16'
+    'Intel-x64'        = @{ Title = 'Intel (x64, also for AMD)'; Sample = 'intel-lunar-lake-16'; FoundryLocal = '2.1.0'
         For = 'Surfaces with an Intel processor (Core Ultra, Core or Pentium) or an AMD processor, and no NVIDIA GPU.' }
-    'NVIDIA-arm64'     = @{ Title = 'NVIDIA (Arm64, Surface Laptop Ultra)'; Sample = 'nvidia-n1x-64'
+    'NVIDIA-arm64'     = @{ Title = 'NVIDIA (Arm64, Surface Laptop Ultra)'; Sample = 'nvidia-n1x-64'; FoundryLocal = '2.3.1'
         For = 'Surface Laptop Ultra (NVIDIA RTX Spark).' }
-    'NVIDIA-x64'       = @{ Title = 'NVIDIA (x64, Surface Laptop Studio and Surface Book)'; Sample = 'nvidia-dgpu-24'
+    'NVIDIA-x64'       = @{ Title = 'NVIDIA (x64, Surface Laptop Studio and Surface Book)'; Sample = 'nvidia-dgpu-24'; FoundryLocal = '2.1.0'
         For = 'Surface Laptop Studio, Surface Laptop Studio 2 and Surface Book with an NVIDIA GPU.' }
 }
 
@@ -255,11 +257,15 @@ foreach ($name in $Package) {
     $zipPath = Join-Path $Out "SurfaceSalesKitFall2026-$name-$version.zip"
     if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
-    Write-Host "Publishing $name..."
-    & $dotnetExe publish $project -c Release -r $rid --self-contained true "-p:Platform=$platform" "-p:KitSilicon=$family" -o $folder -nologo -v q
+    $sdk = $packages[$name].FoundryLocal
+    Write-Host "Publishing $name (Foundry Local $sdk)..."
+    & $dotnetExe publish $project -c Release -r $rid --self-contained true "-p:Platform=$platform" "-p:KitSilicon=$family" "-p:FoundryLocalVersion=$sdk" -o $folder -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $name (exit $LASTEXITCODE)." }
     $exe = Join-Path $folder 'SurfaceSalesKitFall2026.exe'
     if (-not (Test-Path $exe)) { throw "Publish for $name produced no SurfaceSalesKitFall2026.exe." }
+    $sdkDll = Join-Path $folder 'Microsoft.AI.Foundry.Local.dll'
+    $sdkBuilt = if (Test-Path $sdkDll) { [Reflection.AssemblyName]::GetAssemblyName($sdkDll).Version.ToString(3) } else { 'none' }
+    if ($sdkBuilt -ne $sdk) { throw "The $name package holds Foundry Local $sdkBuilt, not $sdk." }
     Copy-KitFiles $folder
     $runnable = $arch -eq 'x64' -or $armWindows
 

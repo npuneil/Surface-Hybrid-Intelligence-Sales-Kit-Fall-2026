@@ -42,7 +42,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.3.9" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.5.1" />
-    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="2.1.0" />
+    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="$(FoundryLocalVersion)" />
   </ItemGroup>
   <!-- The shared Surface device kit (vendored from Surface-Hybrid-Intelligence-Studio\devicekit\dotnet): detection, lanes, model plans and the Foundry Local engine. -->
   <ItemGroup>

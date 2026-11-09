@@ -221,6 +221,7 @@ internal static class SimulatedDevices
     private const string Phi35Npu = "phi-3.5-mini@npu";
     private const string Phi4Gpu = "phi-4-mini@gpu";
     private const string GptOssGpu = "gpt-oss-20b@gpu";
+    private const string Qwen27Gpu = "qwen3.8-27b@gpu";
 
     // Worked out by hand from the catalog's sizes, KV shapes and budgets (see RoleCatalog), and re-derived by a separate script, not
     // copied from the code's output. A model costs its file size x 1.15 + 0.5 GB plus its KV cache at the window the kit gives it (16K
@@ -263,7 +264,9 @@ internal static class SimulatedDevices
         ["nvidia-dgpu-64"] = new(Tiers.ClassGpu, "YNP", null, "phi-4-mini@cpu", "qwen2.5-coder-7b@gpu", "phi-4-mini@cpu"),
         // Ultra GPU budgets (video memory less 2 GB): 6 (24 GB), 12.5 (32), 14 (32, maximum), 20.5 (48), 30 (48, maximum), 28.5 (64),
         // 46 (64, maximum), 60.5 (128) and 94 (128, maximum). The CPU lane gets min(45% of what Windows sees, that less 6 GB).
-        // On the GPU: Qwen2.5-Coder 14B 11.36 (4K window), the 7B coder 6.81 (16K), Phi-4 mini 5.64 (8K), gpt-oss 20B 14.01 (16K).
+        // On the GPU: Qwen2.5-Coder 14B 11.36 (4K window), the 7B coder 6.81 (16K), Phi-4 mini 5.64 (8K), gpt-oss 20B 14.01 (16K),
+        // Qwen3.8 27B 22.09 (16K: only 16 of its 64 layers hold a KV cache). The 27B is offered only where it fits next to gpt-oss 20B
+        // and Phi-4 mini: 22.09 + 14.01 + 5.64 = 41.74 GB.
         // 24: even the 7B coder misses 6 GB, so code generation is greyed; Phi-4 mini (5.64) drafts and runs the workflows.
         ["nvidia-n1x-24"] = new(Tiers.ClassBuilder, "YNN", null, Phi4Gpu, null, Phi4Gpu),
         // 32 by default: the 14B coder leaves 1.14 GB, so drafting and the workflows share Phi-4 mini on the CPU (7.02 of 7.2 GB).
@@ -275,12 +278,13 @@ internal static class SimulatedDevices
         ["nvidia-n1x-48"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", Phi4Gpu),
         // 48 at the maximum: gpt-oss would make 31.01 of 30 GB, so Qwen2.5 14B (11.36, total 28.36) runs the workflows.
         ["nvidia-n1x-48-gpu32"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", "qwen2.5-14b@gpu"),
-        // 64 by default: gpt-oss would make 31.01 of 28.5 GB, so Qwen2.5 14B (total 28.36) runs the workflows.
+        // 64 by default: gpt-oss would make 31.01 of 28.5 GB, so Qwen2.5 14B (total 28.36) runs the workflows, and the 27B (41.74) misses.
         ["nvidia-n1x-64"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", "qwen2.5-14b@gpu"),
-        // 64 at the maximum and both 128 GB splits: 11.36 + 5.64 + 14.01 = 31.01 GB fits, so gpt-oss 20B runs the workflows.
-        ["nvidia-n1x-64-gpu48"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", GptOssGpu),
-        ["nvidia-n1x-128"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", GptOssGpu),
-        ["nvidia-n1x-128-gpu96"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, "qwen2.5-coder-14b@gpu", GptOssGpu),
+        // 64 at the maximum and both 128 GB splits: 41.74 GB fits 46, 60.5 and 94, so Qwen3.8 27B writes the code and gpt-oss 20B runs
+        // the workflows.
+        ["nvidia-n1x-64-gpu48"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, Qwen27Gpu, GptOssGpu),
+        ["nvidia-n1x-128"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, Qwen27Gpu, GptOssGpu),
+        ["nvidia-n1x-128-gpu96"] = new(Tiers.ClassBuilder, "YNY", null, Phi4Gpu, Qwen27Gpu, GptOssGpu),
         ["amd-ryzen-16"] = new(Tiers.ClassEveryday, "YNN", null, Phi4Gpu, null, Phi4Gpu),
     };
 

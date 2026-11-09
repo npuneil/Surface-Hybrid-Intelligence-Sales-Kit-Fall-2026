@@ -52,6 +52,35 @@ internal static class Native
     internal static extern IntPtr LoadLibraryExW(string fileName, IntPtr file, uint flags);
 
     internal const uint LoadLibrarySearchDllLoadDir = 0x00000100, LoadLibrarySearchDefaultDirs = 0x00001000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottlingState
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    private const int ProcessPowerThrottling = 4;
+    private const uint PowerThrottlingCurrentVersion = 1, PowerThrottlingExecutionSpeed = 0x1;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessInformation(IntPtr process, int informationClass, ref PowerThrottlingState information, uint size);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    /// <summary>True once the kit has opted out of EcoQoS.</summary>
+    internal static bool PowerThrottlingOff { get; private set; }
+
+    /// <summary>Opts the kit out of EcoQoS, which Windows applies to windowless and background processes (a headless test, or the
+    /// app behind a slide deck) and which slows the CPU side of token generation.</summary>
+    internal static void OptOutOfPowerThrottling()
+    {
+        var state = new PowerThrottlingState { Version = PowerThrottlingCurrentVersion, ControlMask = PowerThrottlingExecutionSpeed, StateMask = 0 };
+        PowerThrottlingOff = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>());
+    }
 }
 
 /// <summary>Keeps the PC awake while models download or load, so a long first-run setup is not interrupted by sleep.</summary>

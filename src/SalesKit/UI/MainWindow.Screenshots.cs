@@ -73,7 +73,8 @@ internal sealed partial class MainWindow
             Navigate("demos");
             await Task.Delay(600);
             var firstOpen = _assessment.Ordered.First(d => d.Available).Id;
-            Check("first open demo selected", _selected == firstOpen, $"{_selected}, expected {firstOpen}");
+            // The demo the page opened on: a tester who clicks a chip while the models load changes _selected, not this.
+            Check("first open demo selected", _openedOn == firstOpen, $"{_openedOn}, expected {firstOpen}");
             foreach (var spec in Demos.All)
                 Check($"demo chip {spec.Id}", Find<Button>(_root, "demo-chip-" + spec.Id) is not null);
             foreach (var spec in Demos.All)

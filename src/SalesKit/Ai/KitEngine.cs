@@ -111,6 +111,9 @@ internal sealed class KitEngine : IAsyncDisposable
 
     internal HardwareInfo Hardware { get; }
 
+    /// <summary>Test mode (--plan-as): plans with a sample device's lanes and budgets instead of this PC's; models still run on this PC.</summary>
+    internal SurfaceDeviceKit.DeviceProfile? PlanProfile { get; init; }
+
     internal Fl.FoundryEngine Foundry { get; }
 
     internal string? ForcedLane { get; }
@@ -195,7 +198,7 @@ internal sealed class KitEngine : IAsyncDisposable
     internal async Task<IReadOnlyDictionary<string, RolePlan>> PlanRolesAsync(IEnumerable<string> roles, bool allowDownload, CancellationToken ct)
     {
         var wanted = roles.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var profile = Foundry.Hardware.Profile;
+        var profile = PlanProfile ?? Foundry.Hardware.Profile;
         var ledger = new MemoryLedger();
         var loaded = Foundry.LoadedModels;
         foreach (var model in loaded)

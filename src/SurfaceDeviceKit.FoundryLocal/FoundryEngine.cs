@@ -22,6 +22,8 @@ public sealed partial class FoundryEngine : IAsyncDisposable
     private readonly HashSet<string> _usable = new(StringComparer.Ordinal) { "cpu" };
     private readonly List<string> _epNotes = [];
     private readonly Dictionary<string, string> _laneEpProblems = new(StringComparer.Ordinal);
+    // Providers that failed to register with downloads allowed; they never trigger another restart in this run.
+    private readonly HashSet<string> _registerFailed = new(StringComparer.Ordinal);
     private EpInfo[] _eps = [];
     private ICatalog? _catalog;
     private string _logFile = "";
@@ -41,6 +43,18 @@ public sealed partial class FoundryEngine : IAsyncDisposable
     public string Status { get; private set; } = "Local AI has not started.";
     public string AppDataDirectory { get; private set; } = "";
     public string ModelCacheDirectory => AppDataDirectory.Length == 0 ? "" : Path.Combine(AppDataDirectory, "models");
+
+    /// <summary>The Foundry Local SDK this build was compiled against (tools\Build-Kit.ps1 picks it per package).</summary>
+    public static Version SdkVersion { get; } = typeof(FoundryLocalManager).Assembly.GetName().Version ?? new Version(0, 0);
+
+    /// <summary>Foundry Local 2.2 and later keep only their own execution provider bundles in their data folder: they point
+    /// ep\&lt;provider&gt;\active at their version and delete the others, which would break other apps sharing the folder.
+    /// Those versions get a folder of their own (see <see cref="RuntimeDirectory"/>).</summary>
+    public static bool OwnsRuntimeFolder => SdkVersion >= new Version(2, 2);
+
+    /// <summary>Foundry Local's own data folder (execution provider bundles). The same as <see cref="AppDataDirectory"/> on SDK 2.1; a
+    /// folder of this app's own on 2.2 and later, so its bundles never replace the ones other apps share. Models stay shared either way.</summary>
+    public string RuntimeDirectory { get; private set; } = "";
     public string LogsDirectory => _options.LogsDirectory ?? Path.Combine(LocalAppData, _options.AppName, "logs");
     public CudaSupplementStatus? Cuda { get; private set; }
     public IReadOnlyList<string> EpNotes => _epNotes;
@@ -126,7 +140,7 @@ public sealed partial class FoundryEngine : IAsyncDisposable
                     var config = new FoundryConfiguration
                     {
                         AppName = new DirectoryInfo(AppDataDirectory).Name,
-                        AppDataDir = AppDataDirectory,
+                        AppDataDir = RuntimeDirectory,
                         ModelCacheDir = ModelCacheDirectory,
                         LogsDir = LogsDirectory,
                         LogLevel = FoundryLogLevel.Warning,
@@ -146,7 +160,7 @@ public sealed partial class FoundryEngine : IAsyncDisposable
             {
                 Report(EngineState.Starting, "Opening the model catalog...", progress);
                 _catalog = await FoundryLocalManager.Instance.GetCatalogAsync(ct);
-                Log($"Foundry Local ready; app data {AppDataDirectory}; usable providers {string.Join(",", _usable)}");
+                Log($"Foundry Local {SdkVersion.ToString(3)} ready; app data {AppDataDirectory}; runtime {RuntimeDirectory}; usable providers {string.Join(",", _usable)}");
             }
             Report(EngineState.Ready, "Foundry Local is ready.", progress);
         }
@@ -168,17 +182,20 @@ public sealed partial class FoundryEngine : IAsyncDisposable
     private void ChooseAppData()
     {
         string? forced = Environment.GetEnvironmentVariable(AppDataEnvironmentVariable);
-        string chosen;
-        if (!string.IsNullOrWhiteSpace(_options.AppDataDirectory)) chosen = Path.GetFullPath(_options.AppDataDirectory);
-        else if (!string.IsNullOrWhiteSpace(forced)) chosen = Path.GetFullPath(forced);
+        string chosen, own;
+        if (!string.IsNullOrWhiteSpace(_options.AppDataDirectory)) own = chosen = Path.GetFullPath(_options.AppDataDirectory);
+        else if (!string.IsNullOrWhiteSpace(forced)) own = chosen = Path.GetFullPath(forced);
         else
         {
             var candidates = new[] { _options.AppName }.Concat(_options.SharedAppData).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(name => Path.Combine(LocalAppData, name)).ToList();
-            chosen = candidates.FirstOrDefault(HasModels) ?? candidates[0];
+            own = candidates[0];
+            chosen = candidates.FirstOrDefault(HasModels) ?? own;
         }
         AppDataDirectory = chosen;
+        RuntimeDirectory = OwnsRuntimeFolder ? Path.Combine(own, "foundry-runtime") : chosen;
         Directory.CreateDirectory(ModelCacheDirectory);
+        Directory.CreateDirectory(RuntimeDirectory);
 
         static bool HasModels(string directory)
         {
@@ -211,10 +228,11 @@ public sealed partial class FoundryEngine : IAsyncDisposable
         Report(EngineState.Starting, "Checking the NVIDIA GPU libraries...", progress);
         try
         {
-            var others = new[] { _options.AppName }.Concat(_options.SharedAppData)
-                .Select(name => Path.Combine(LocalAppData, name))
-                .Where(directory => !string.Equals(directory, AppDataDirectory, StringComparison.OrdinalIgnoreCase));
-            Cuda = await CudaSupplement.EnsureAsync(AppDataDirectory, others, allowDownload, s => Report(EngineState.Starting, s, progress), ct);
+            // Libraries another Surface demo app (or this app's shared model folder) already prepared are reused.
+            var others = new[] { AppDataDirectory }.Concat(new[] { _options.AppName }.Concat(_options.SharedAppData).Select(name => Path.Combine(LocalAppData, name)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(directory => !string.Equals(directory, RuntimeDirectory, StringComparison.OrdinalIgnoreCase));
+            Cuda = await CudaSupplement.EnsureAsync(RuntimeDirectory, others, OwnsRuntimeFolder, allowDownload, s => Report(EngineState.Starting, s, progress), ct);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -282,12 +300,14 @@ public sealed partial class FoundryEngine : IAsyncDisposable
                     }
                     else
                     {
+                        if (allowDownload) _registerFailed.Add(token);
                         _epNotes.Add($"{label} registration reported '{result.Status}'.");
                         _laneEpProblems.TryAdd(lane.Id, $"{label} could not register ({result.Status}).");
                     }
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
+                    if (allowDownload) _registerFailed.Add(token);
                     Log($"Register {info.Name} failed: {exception}");
                     _epNotes.Add($"{label} could not register: {EngineFormat.FirstLine(exception.Message)}");
                     _laneEpProblems.TryAdd(lane.Id, $"{label} could not register: {EngineFormat.FirstLine(exception.Message)}");
@@ -302,22 +322,24 @@ public sealed partial class FoundryEngine : IAsyncDisposable
         foreach (string note in _epNotes) Log("EP: " + note);
     }
 
-    /// <summary>True when a restart with downloads on would add a provider: a lane with no usable provider yet that the runtime offers one for
-    /// (or, with RegisterAllEps, any missing provider). A lane already covered by its first working provider does not restart the engine,
-    /// because a restart unloads every model.</summary>
+    /// <summary>True when a restart with downloads on would add a provider a lane prefers to the one it uses: one listed ahead of the
+    /// lane's first usable provider (all of them for a lane with none, or with RegisterAllEps) that the runtime offers and that has not
+    /// already failed to register with downloads on. A lane already on its first choice does not restart the engine, because a restart
+    /// unloads every model. Foundry Local 2.3 registers TensorRT for RTX by itself, so this is what still brings CUDA in.</summary>
     private bool HasRegistrableMissingEps() =>
         Hardware.Profile.UsableLanes.Where(l => l.Id != "cpu").Any(lane =>
         {
             var list = lane.Eps.Where(e => e != "cpu").ToList();
-            if (!_options.RegisterAllEps && list.Any(_usable.Contains)) return false;
-            return list.Any(token => !_usable.Contains(token) && _eps.Any(e => EngineFormat.NormEp(e.Name) == token));
+            int first = list.FindIndex(_usable.Contains);
+            var ahead = _options.RegisterAllEps || first < 0 ? list : list.Take(first);
+            return ahead.Any(token => !_usable.Contains(token) && !_registerFailed.Contains(token) && _eps.Any(e => EngineFormat.NormEp(e.Name) == token));
         });
 
     private bool EpCached(string token)
     {
         if (WinMlEpInstalled(token)) return true;
-        if (AppDataDirectory.Length == 0) return false;
-        string root = Path.Combine(AppDataDirectory, "ep");
+        if (RuntimeDirectory.Length == 0) return false;
+        string root = Path.Combine(RuntimeDirectory, "ep");
         if (!Directory.Exists(root)) return false;
         foreach (string directory in Directory.GetDirectories(root))
         {
@@ -364,6 +386,8 @@ public sealed partial class FoundryEngine : IAsyncDisposable
         ["state"] = State.ToString(),
         ["status"] = Status,
         ["appData"] = AppDataDirectory,
+        ["runtime"] = RuntimeDirectory,
+        ["sdk"] = SdkVersion.ToString(3),
         ["modelCache"] = ModelCacheDirectory,
         ["providers"] = new JsonArray(Providers.Select(p => (JsonNode)new JsonObject
         {

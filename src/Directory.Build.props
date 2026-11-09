@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Foundry Local SDK for every project in the kit. tools\Build-Kit.ps1 sets it per package: the NVIDIA Arm64 package uses 2.3.1
+         (ONNX Runtime GenAI 0.18, which Qwen3.8 27B needs); the others stay on 2.1.0, which they were verified on. -->
+    <FoundryLocalVersion Condition="'$(FoundryLocalVersion)' == ''">2.1.0</FoundryLocalVersion>
+  </PropertyGroup>
+</Project>

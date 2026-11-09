@@ -328,6 +328,7 @@ internal static class Headless
 
         IndustryChecks(checks);
         HarmonyChecks(checks);
+        TokenChecks(checks);
         MemoryChecks(checks);
         WindowChecks(checks);
         return (checks.Failed, checks.Items);
@@ -405,6 +406,17 @@ internal static class Headless
         checks.Add("harmony", "a short plain answer is released at the end", shortPlain.Text == "Hi.", shortPlain.Text);
     }
 
+    /// <summary>Speed figures: QNN builds count prefill padding as output, so their count is capped at the streamed chunks.</summary>
+    private static void TokenChecks(Checks checks)
+    {
+        int qnn = Dk.FoundryLocal.FoundryEngine.OutputTokens("qnn", 79, 22);
+        checks.Add("tokens", "a QNN build's count is capped at the streamed chunks", qnn == 22, $"{qnn}");
+        int cuda = Dk.FoundryLocal.FoundryEngine.OutputTokens("cuda", 100, 80);
+        checks.Add("tokens", "other builds keep the runtime's count", cuda == 100, $"{cuda}");
+        int none = Dk.FoundryLocal.FoundryEngine.OutputTokens("qnn", 0, 37);
+        checks.Add("tokens", "with no runtime count, the streamed chunks are used", none == 37, $"{none}");
+    }
+
     /// <summary>Memory tiers: the splits follow the NVIDIA app table (S17) and the measured 128 GB unit, plans fit their budgets and match the
     /// answers worked out by hand (and re-derived by a separate script), and the talk track quotes the computed numbers.</summary>
     private static void MemoryChecks(Checks checks)
@@ -416,7 +428,7 @@ internal static class Headless
         var held = new Dictionary<string, double>
         {
             ["nvidia-n1x-24"] = 5.64, ["nvidia-n1x-32"] = 11.36, ["nvidia-n1x-32-gpu16"] = 13.74, ["nvidia-n1x-48"] = 17.00, ["nvidia-n1x-48-gpu32"] = 28.36,
-            ["nvidia-n1x-64"] = 28.36, ["nvidia-n1x-64-gpu48"] = 31.01, ["nvidia-n1x-128"] = 31.01, ["nvidia-n1x-128-gpu96"] = 31.01,
+            ["nvidia-n1x-64"] = 28.36, ["nvidia-n1x-64-gpu48"] = 41.74, ["nvidia-n1x-128"] = 41.74, ["nvidia-n1x-128-gpu96"] = 41.74,
         };
         var alone = new Dictionary<string, string>
         {
@@ -455,7 +467,7 @@ internal static class Headless
                     (s.Code?.Key ?? "-") == (sample.CodeModel ?? "-") && (s.Code is null || s.Code.Lane == "gpu"), s.Code?.Key ?? "-");
                 checks.Add("memory", $"{s.ProfileId} industry workflows as worked out by hand", (s.Industry?.Key ?? "-") == (sample.IndustryModel ?? "-"), s.Industry?.Key ?? "-");
                 checks.Add("memory", $"{s.ProfileId} biggest workflow model on its own", s.IndustryAlone?.Key == alone.GetValueOrDefault(s.ProfileId), s.IndustryAlone?.Key ?? "-");
-                int room = s.ProfileId switch { "nvidia-n1x-64-gpu48" => 1, "nvidia-n1x-128" => 2, "nvidia-n1x-128-gpu96" => 5, _ => 0 };
+                int room = s.ProfileId switch { "nvidia-n1x-128" => 1, "nvidia-n1x-128-gpu96" => 4, _ => 0 };
                 checks.Add("memory", $"{s.ProfileId} room for {room} more 14B-class models", s.RoomFor14B == room, $"{s.RoomFor14B}");
             }
         }
@@ -483,7 +495,7 @@ internal static class Headless
 
         // The talk track's code, gpt-oss and NPU answers say what the computed headlines say.
         var headlines = MemoryTiers.Headlines().ToList();
-        checks.Add("memory", "five computed headlines", headlines.Count == 5, string.Join(" | ", headlines));
+        checks.Add("memory", "six computed headlines", headlines.Count == 6, string.Join(" | ", headlines));
         checks.Add("claims", "code generation from 32 GB, and why not at 24 GB",
             MemoryTiers.CodeFromGb == 32 && headlines.Any(h => h.Contains(" from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model.", StringComparison.Ordinal)),
             headlines.FirstOrDefault() ?? "");
@@ -493,6 +505,13 @@ internal static class Headless
         checks.Add("claims", "the gpt-oss answer matches the computed tiers",
             ways == "from 64 GB with the NVIDIA app maximum, or at 128 GB by default"
             && Pitch.Objections.Any(o => o.Answer.Contains(after + ways + ".", StringComparison.Ordinal)), ways);
+        string? codeWays = MemoryTiers.FlagshipCodeSizes;
+        checks.Add("claims", "the Qwen3.8 27B answer matches the computed tiers",
+            codeWays == "from 64 GB with the NVIDIA app maximum, or at 128 GB by default" && MemoryTiers.BaseCodeTitle == "Qwen2.5-Coder 14B"
+            && headlines.Contains($"{MemoryTiers.FlagshipCodeTitle} takes over code generation next to the industry and drafting models {codeWays}.")
+            && Pitch.Objections.Any(o => o.Answer.Contains(
+                $"next to the industry and drafting models {codeWays}, and {MemoryTiers.BaseCodeTitle} from {MemoryTiers.CodeFromGb} GB.", StringComparison.Ordinal)),
+            codeWays ?? "-");
 
         var families = MemoryTiers.NpuFamilies;
         string all = string.Join(" | ", families.Select(f => $"{f.Short}: {f.Everyday.Key} from {f.FromGb} GB, workflows {f.Industry?.Key ?? "-"} from {f.IndustryFromGb} GB"));
@@ -524,6 +543,30 @@ internal static class Headless
             .Append(RoleCatalog.IndustrySmallest).Append(RoleCatalog.DraftFallback).Distinct()
             .Where(a => catalog.Models.GetValueOrDefault(a)?.Kv is null).ToList();
         checks.Add("memory", "every model a role can take has a KV shape", shapeless.Count == 0, string.Join(",", shapeless));
+
+        // Qwen3.8 27B writes code only where the biggest workflow model and the first drafting model still fit beside it.
+        double flagshipNeed = RoleCatalog.FlagshipNeedGb("gpu");
+        var codeLanes = SimulatedDevices.Profiles
+            .Where(s => !s.Hardware.IsEmulated && s.Hardware.Profile.Lane("gpu") is { Available: true } g && RoleCatalog.IsCodeLane(g))
+            .Select(s => (s.Id, Budget: s.Hardware.Profile.Lane("gpu")!.BudgetGb, Plan: RoleCatalog.Expected(s.Hardware.Profile, RoleCatalog.PlanOrder))).ToList();
+        var flagshipOn = codeLanes.Where(x => x.Plan.GetValueOrDefault("code")?.Alias == RoleCatalog.FlagshipCode).Select(x => x.Id).ToList();
+        var gateBroken = codeLanes.Where(x => flagshipOn.Contains(x.Id) != (x.Budget + 1e-9 >= flagshipNeed)
+                || (flagshipOn.Contains(x.Id) && (x.Plan.GetValueOrDefault("industry")?.Alias != RoleCatalog.IndustryModels[0]
+                    || x.Plan.GetValueOrDefault("draft")?.Alias != RoleCatalog.DraftModels[0])))
+            .Select(x => x.Id).ToList();
+        checks.Add("memory", "Qwen3.8 27B writes code only where gpt-oss 20B and Phi-4 mini still fit beside it (41.74 GB)",
+            gateBroken.Count == 0 && Math.Abs(flagshipNeed - 41.74) < 0.001, $"{string.Join(",", gateBroken)} | {flagshipNeed:0.00} GB");
+        checks.Add("memory", "Qwen3.8 27B runs on Surface Laptop Ultra 64 GB at the NVIDIA app maximum and 128 GB at both splits",
+            flagshipOn.Order(StringComparer.Ordinal).SequenceEqual(["nvidia-n1x-128", "nvidia-n1x-128-gpu96", "nvidia-n1x-64-gpu48"]), string.Join(",", flagshipOn));
+
+        // Its template thinks by default; the kit sends thinking off as a JSON boolean (a template reads the string "false" as true).
+        string? qwenKwargs = catalog.Models[RoleCatalog.FlagshipCode].ChatTemplateKwargs is { Count: > 0 } kwargs ? JsonSerializer.Serialize(kwargs) : null;
+        string? merged = Dk.FoundryLocal.FoundryEngine.ChatTemplateKwargs(qwenKwargs, "low");
+        checks.Add("memory", "Qwen3.8 27B is sent enable_thinking false; other models keep only their reasoning effort",
+            Dk.FoundryLocal.FoundryEngine.ChatTemplateKwargs(qwenKwargs, null) == """{"enable_thinking":false}"""
+            && merged == """{"enable_thinking":false,"reasoning_effort":"low"}"""
+            && Dk.FoundryLocal.FoundryEngine.ChatTemplateKwargs(null, "low") == """{"reasoning_effort":"low"}"""
+            && Dk.FoundryLocal.FoundryEngine.ChatTemplateKwargs(null, null) is null, merged ?? "null");
     }
 
     /// <summary>Context windows: every prompt fits the smallest window the kit gives a model, and the cap the runtime writes into a build's
@@ -611,6 +654,44 @@ internal static class Headless
             checks.Add("windows", "gpt-oss 20B gets 16K on the GPU, as planned",
                 Dk.FoundryLocal.ModelWindow.Cap(oss, rule, "gpu")?.Window == 16384 && catalog.KvFor(catalog.Models["gpt-oss-20b"], "gpu")?.Window == 16384);
 
+            // Qwen3.8 27B's build: a paged KV engine whose memory profiles switch to bigger block pools, and a KV cache in 16 of its
+            // 64 layers (4 KV heads of 256); the other 48 keep a fixed-size state.
+            string layerIds = string.Join(", ", Enumerable.Range(0, 16).Select(i => i * 4 + 3));
+            string pagedOriginal = $$"""
+                {
+                  "model": {
+                    "context_length": 262144,
+                    "decoder": {
+                      "head_size": 256, "hidden_size": 5120, "num_attention_heads": 24, "num_hidden_layers": 64, "num_key_value_heads": 4,
+                      "state_groups": [ { "kind": "fixed_recurrent", "layer_ids": [0, 1, 2] }, { "kind": "paged_kv", "layer_ids": [{{layerIds}}] } ]
+                    },
+                    "type": "qwen3_5"
+                  },
+                  "engine": { "dynamic_batching": { "block_size": 256, "max_batch_size": 1, "num_blocks": 407, "max_scheduled_tokens": 512 } },
+                  "runtime_profiles": [
+                    { "id": "small", "eligibility": { "min_free_device_memory_bytes": 8589934592 }, "overlay": { "engine": { "dynamic_batching": { "num_blocks": 1037 } }, "search": { "chunk_size": 512 } } },
+                    { "id": "large", "eligibility": { "min_free_device_memory_bytes": 68719476736 }, "overlay": { "engine": { "dynamic_batching": { "num_blocks": 4122 } } } }
+                  ],
+                  "search": { "max_length": 262144, "past_present_share_buffer": true, "top_k": 20, "top_p": 0.95, "chunk_size": 512 }
+                }
+                """;
+            string qwen = Build("qwen", pagedOriginal);
+            string pagedConfig = Dk.FoundryLocal.ModelWindow.ConfigPath(qwen) ?? "";
+            var pagedCap = Dk.FoundryLocal.ModelWindow.Cap(qwen, rule, "gpu");
+            var qwenKv = catalog.KvFor(catalog.Models[RoleCatalog.FlagshipCode], "gpu");
+            var expectedPaged = JsonNode.Parse(pagedOriginal)!;
+            expectedPaged["model"]!["context_length"] = 16384;
+            expectedPaged["search"]!["max_length"] = 16384;
+            expectedPaged["engine"]!["dynamic_batching"]!["num_blocks"] = 64;
+            foreach (var profile in expectedPaged["runtime_profiles"]!.AsArray()) profile!["overlay"]!["engine"]!["dynamic_batching"]!["num_blocks"] = 64;
+            checks.Add("windows", "Qwen3.8 27B gets 16K in 64 blocks on the GPU in every memory profile, as planned, and nothing else changes",
+                pagedCap is { Window: 16384, Plan.Blocks: 64 } && qwenKv is { Window: 16384 } && Math.Abs(pagedCap.Plan.KvGb - qwenKv.Value.Gb) < 1e-9
+                && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(pagedConfig)), expectedPaged),
+                $"{pagedCap?.Window} tokens in {pagedCap?.Plan.Blocks} blocks, {pagedCap?.Plan.KvGb:0.00} GB; plan {qwenKv?.Window} tokens, {qwenKv?.Gb:0.00} GB");
+            checks.Add("windows", "a capped paged build needs no further cap, and putting it back restores it exactly",
+                Dk.FoundryLocal.ModelWindow.PlanCap(File.ReadAllText(pagedConfig), rule, "gpu") is null
+                && pagedCap?.Restore() == true && File.ReadAllText(pagedConfig) == pagedOriginal);
+
             Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "gpu");
             var restored = Dk.FoundryLocal.ModelWindow.RestoreAll([root]);
             checks.Add("windows", "a left-over cap is put back at start-up",
@@ -644,20 +725,30 @@ internal static class Headless
             Console.Error.WriteLine("--live-test runs on the real PC; it cannot be combined with --simulate.");
             return 2;
         }
+        var real = HardwareProbe.Probe();
+        var planAs = SimulatedDevices.Find(options.PlanAs);
+        if (options.PlanAs is not null && (planAs is null || KitPackage.Recommended(planAs.Hardware) != KitPackage.Recommended(real)))
+        {
+            Console.Error.WriteLine($"--plan-as needs a sample device that takes this PC's package ({KitPackage.Recommended(real)}): " +
+                string.Join(", ", SimulatedDevices.Profiles.Where(s => KitPackage.Recommended(s.Hardware) == KitPackage.Recommended(real)).Select(s => s.Id)) + ".");
+            return 2;
+        }
         using var awake = new KeepAwake();
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(options.AllowDownload ? 90 : 30));
-        var a = Tiers.Assess(HardwareProbe.Probe());
+        var a = Tiers.Assess(planAs?.Hardware ?? real);
         Console.WriteLine(Describe(a));
+        if (planAs is not null) Console.WriteLine($"Test mode: models are planned as on the sample device {planAs.Id} and run on this PC (--plan-as).");
         if (options.Lane is not null) Console.WriteLine($"Test mode: every model runs on the {options.Lane.ToUpperInvariant()} (--lane {options.Lane}).");
         var report = new JsonObject
         {
-            ["mode"] = "live-test", ["assessment"] = a.Describe(), ["packageInfo"] = PackageInfo(a.Hardware), ["forcedLane"] = options.Lane,
+            ["mode"] = "live-test", ["assessment"] = a.Describe(), ["packageInfo"] = PackageInfo(real), ["forcedLane"] = options.Lane,
+            ["plannedAs"] = planAs?.Id, ["powerThrottlingOff"] = Native.PowerThrottlingOff,
         };
         var runs = new JsonArray();
         var plans = new JsonArray();
         var placements = new JsonArray();
         int failed = 0;
-        await using var engine = new KitEngine(a.Hardware, options.Lane);
+        await using var engine = new KitEngine(real, options.Lane) { PlanProfile = planAs?.Hardware.Profile };
         var clock = Stopwatch.StartNew();
         try
         {

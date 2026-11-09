@@ -120,6 +120,10 @@ public sealed class ModelSpec
     public ModelSizes SizeMb { get; set; } = new();
     /// <summary>KV cache shape (see the catalog's kvCache note). Null for models planned on their weights and runtime overhead only.</summary>
     public KvShape? Kv { get; set; }
+    /// <summary>Chat-template settings sent with every request, for example {"enable_thinking": false} for a model whose template thinks by default.</summary>
+    public Dictionary<string, JsonElement>? ChatTemplateKwargs { get; set; }
+    /// <summary>Oldest Foundry Local SDK that loads this model's builds, for example "2.3.1". An engine built on an older SDK skips the model.</summary>
+    public string? MinFoundryLocal { get; set; }
     /// <summary>"lane/vendor" pairs the live Foundry Local catalog has no build for, for example "npu/qualcomm".</summary>
     public List<string> NoBuild { get; set; } = [];
 

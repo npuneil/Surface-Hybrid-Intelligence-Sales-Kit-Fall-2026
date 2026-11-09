@@ -68,20 +68,23 @@ Surface Laptop Ultra shares one pool of memory between Windows and its RTX GPU, 
 | 24 GB | 8 GB (8 GB) | Greyed: the smallest code model needs about 6.8 GB, and the GPU can give models 6 GB | Phi-4 mini, GPU | Shares Phi-4 mini, GPU |
 | 32 GB | 14.5 GB (16 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, CPU (at the maximum: Qwen2.5 1.5B, GPU) | Shares Phi-4 mini, CPU (greyed at the maximum) |
 | 48 GB | 22.5 GB (32 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | Shares Phi-4 mini (at the maximum: Qwen2.5 14B, GPU) |
-| 64 GB | 30.5 GB (48 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | Qwen2.5 14B, GPU (at the maximum: gpt-oss 20B, GPU) |
-| 128 GB | 62.5 GB (96 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | gpt-oss 20B, GPU |
+| 64 GB | 30.5 GB (48 GB) | Qwen2.5-Coder 14B, GPU (at the maximum: Qwen3.8 27B, GPU) | Phi-4 mini, GPU | Qwen2.5 14B, GPU (at the maximum: gpt-oss 20B, GPU) |
+| 128 GB | 62.5 GB (96 GB) | Qwen3.8 27B, GPU | Phi-4 mini, GPU | gpt-oss 20B, GPU |
 
 At 32 GB with the NVIDIA app maximum, Windows keeps 16 GB, which leaves the CPU too little for Phi-4 mini, and it doesn't fit on the GPU next to the 14B coder either. So drafting runs Qwen2.5 1.5B on the GPU and the industry workflows are greyed: keep the default split on a 32 GB Ultra.
 
 Lines the page gives a seller, each worked out from these plans:
 
 - "Surface Laptop Ultra runs local code generation on its RTX GPU with Qwen2.5-Coder 14B from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model."
+- "Qwen3.8 27B takes over code generation next to the industry and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
 - "gpt-oss 20B runs the industry workflows next to the code and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
-- "At 128 GB with 96 GB for the GPU, 63 GB of GPU memory is still free with all three models loaded: room for about 5 more 14B-class models."
+- "At 128 GB with 96 GB for the GPU, 52.3 GB of GPU memory is still free with all three models loaded: room for about 4 more 14B-class models."
 
-A model needs its file size plus 15% and 0.5 GB to load, plus its KV cache, the memory that holds the conversation. Foundry Local's builds reserve that cache for their whole context window when they load: up to 128K tokens, which for Phi-4 mini alone is 16 GB on the GPU and 32 GB on the CPU. So the kit gives each model a smaller window for the load: up to 16K tokens, 4K on an NPU, and halved toward 4K while the cache would pass 1 GB. On the GPU that's Phi-4 mini at 8K tokens, Qwen2.5-Coder 14B at 4K and gpt-oss 20B at 16K; on the CPU, Phi-4 mini at 4K. By the self-test's estimate, every demo and workflow needs under 3,000 tokens with its input box full, and gpt-oss has room on top to think. The plans count each model's cache at that window.
+Qwen3.8 27B is the coding model Microsoft optimized in Foundry Local for NVIDIA GPUs (S25), and its only build runs on CUDA. The kit gives it the code demo only where gpt-oss 20B and Phi-4 mini still fit beside it (41.7 GB with all three), so the industry workflows keep their model. It needs Foundry Local 2.3.1, which only the NVIDIA-arm64 package carries; see [NVIDIA GPU libraries](#nvidia-gpu-libraries-surface-laptop-ultra).
 
-Both 128 GB splits were measured on a Surface Laptop Ultra. At 96 GB for the GPU, with all three models loaded and every demo and workflow run, the kit used at most 29.9 GB of GPU memory, inside the 31.0 GB the plan counts. Before the kit capped the windows, the same run used 46.9 GB. The 63 GB the page calls free is the plan's figure: the kit leaves 2 GB of the GPU's memory alone, and plans models into the other 94 GB. The splits for 24 to 64 GB follow a third-party table of the NVIDIA app (S17) and weren't measured on a Surface. Confirm memory options on the exact SKU.
+A model needs its file size plus 15% and 0.5 GB to load, plus its KV cache, the memory that holds the conversation. Foundry Local's builds reserve that cache when they load, most of them for their whole context window: up to 128K tokens, which for Phi-4 mini alone is 16 GB on the GPU and 32 GB on the CPU. So the kit gives each model a smaller window for the load: up to 16K tokens, 4K on an NPU, and halved toward 4K while the cache would pass 1 GB. On the GPU that's Phi-4 mini at 8K tokens, Qwen2.5-Coder 14B at 4K, and Qwen3.8 27B and gpt-oss 20B at 16K; on the CPU, Phi-4 mini at 4K. Qwen3.8 27B's build reserves its cache in blocks of 256 tokens, so the kit gives it 64 blocks; only 16 of its 64 layers keep a KV cache, so 16K tokens take 1 GB. By the self-test's estimate, every demo and workflow needs under 3,000 tokens with its input box full, and gpt-oss has room on top to think. The plans count each model's cache at that window.
+
+Both 128 GB splits were measured on a Surface Laptop Ultra. At 96 GB for the GPU, with all three models loaded (Qwen3.8 27B, gpt-oss 20B and Phi-4 mini) and every demo and workflow run, the kit used at most 38.1 GB of GPU memory, inside the 41.7 GB the plan counts. With Qwen2.5-Coder 14B in place of the 27B (version 3.0.0-rc1), the same run used at most 29.9 GB, and 46.9 GB before the kit capped the windows. The 52.3 GB the page calls free is the plan's figure: the kit leaves 2 GB of the GPU's memory alone, and plans models into the other 94 GB. The splits for 24 to 64 GB follow a third-party table of the NVIDIA app (S17) and weren't measured on a Surface. Their plans also ran on the 128 GB Ultra in test mode (`--live-test --plan-as`): every demo and workflow each plan opens passed, with each model where the plan puts it (see [Tested](#tested)). That checks the plans and the models, not a smaller GPU's memory. Here, with GPU memory to spare, the 24 GB plan's Phi-4 mini used up to 8.5 GB, more than the 5.6 GB the kit counts and the 8 GB a 24 GB Ultra's GPU gets, so check that tier on a 24 GB Ultra (`docs\TEST-PLAN.md`). Confirm memory options on the exact SKU.
 
 Below the Ultra cards, the page shows the Surface Laptops with Snapdragon X2 (Plus 16 and 24 GB, Elite 64 GB) and Intel Core Ultra Series 3 (8, 24 and 64 GB):
 
@@ -118,7 +121,7 @@ The kit plans its four model roles together from the device kit's catalog, so th
 | Role | Models, best first | Where |
 | --- | --- | --- |
 | NPU demo | Phi-4 mini, Phi-3.5 mini, Qwen2.5 1.5B, Qwen2.5 0.5B | The NPU only |
-| Code generation | Qwen2.5-Coder 14B, Qwen2.5-Coder 7B | An NVIDIA GPU only |
+| Code generation | Qwen3.8 27B, where gpt-oss 20B and Phi-4 mini still fit beside it; Qwen2.5-Coder 14B, Qwen2.5-Coder 7B | An NVIDIA GPU only; Qwen3.8 27B only with Foundry Local 2.3.1 (the NVIDIA-arm64 package) |
 | Everyday drafting: the meeting recap, and local answers in Local or cloud? | Phi-4 mini, Phi-3.5 mini, Qwen2.5 1.5B; Qwen2.5 0.5B as the last resort | The PC's chips, in the order above |
 | Industry workflows | gpt-oss 20B, Qwen2.5 14B, Qwen2.5 7B; otherwise Phi-4 mini, shared with drafting where drafting runs it | An NVIDIA GPU, next to the code and drafting models; Phi-4 mini on the PC's chips |
 
@@ -128,13 +131,13 @@ The NPU demo is planned first, then code, then drafting, then the industry workf
 - **Snapdragon X or X2 with 16 GB or more:** Phi-3.5 mini on the NPU, for drafting and the NPU demo; Foundry Local has no Phi-4 mini build for the Qualcomm NPU. With 24 GB or more, the industry workflows run Phi-4 mini on the GPU; with 16 GB they're greyed.
 - **Snapdragon X2 Plus or Intel Core Ultra Series 3 with 8 GB:** Qwen2.5 0.5B on the NPU, for drafting and the NPU demo. The industry workflows are greyed.
 - **Surface Laptop Studio 2 with 8 GB of video memory:** Qwen2.5-Coder 7B takes the GPU, so drafting and the industry workflows run Phi-4 mini on the CPU. With a 6 GB RTX 4050 there is no code demo, drafting runs Phi-3.5 mini on the GPU, and the industry workflows run Phi-4 mini on the CPU.
-- **Surface Laptop Ultra:** see [Memory tiers](#memory-tiers). With 128 GB, or 64 GB at the NVIDIA app maximum, Phi-4 mini, Qwen2.5-Coder 14B and gpt-oss 20B all run on the RTX GPU.
+- **Surface Laptop Ultra:** see [Memory tiers](#memory-tiers). With 128 GB, or 64 GB at the NVIDIA app maximum, Phi-4 mini, Qwen3.8 27B and gpt-oss 20B all run on the RTX GPU with CUDA.
 - **Intel Core without a Copilot+ NPU (12th gen, Meteor Lake), AMD Ryzen and Microsoft SQ3:** Phi-4 mini on the GPU.
 - **Surface Go 3 (8 GB):** Qwen2.5 0.5B on the CPU, for drafting. The industry workflows are greyed.
 
 Where the list doesn't name an industry model, the industry workflows share Phi-4 mini with everyday drafting. They don't use the smaller drafting models: in live tests, even on a second try, Phi-3.5 mini left key details out of 2 of the 8 workflows and Qwen2.5 0.5B out of all 8. So where drafting runs a smaller model, the workflows load Phi-4 mini on its own where it fits (on the CPU of a Surface Laptop Studio 2 with a 6 GB RTX 4050, or the GPU of a Snapdragon Surface with 24 GB or more), and they're greyed where it doesn't (8 GB Surfaces, Snapdragon Surfaces with 16 GB, and a 32 GB Surface Laptop Ultra at the NVIDIA app maximum).
 
-When it runs, the kit checks this plan against Foundry Local's catalog for the PC's chips and the real file sizes. If a model can't start, its role falls back down its list (for example, the same model on another chip), and the kit says so. `docs\TEST-PLAN.md` lists the plan for every sample device.
+When it runs, the kit checks this plan against Foundry Local's catalog for the PC's chips and the real file sizes. If a model can't start, its role falls back down its list (for example, the same model on another chip), and the kit says so; it tries that model again the next time it opens. A model that loads on the GPU but fails its first answer is loaded once more before its role falls back: in testing, Qwen3.8 27B failed its first answer once in five loads on Surface Laptop Ultra, and a second load in the same run takes about 16 s, against about 2 minutes for the first. `docs\TEST-PLAN.md` lists the plan for every sample device.
 
 Models come from Foundry Local, which runs inside the app; there is no separate service and no Python. The kit reuses models already on the PC from the Offline PPTX Forge or earlier Surface demo apps, so models aren't downloaded twice. It uses the first of these folders under `%LOCALAPPDATA%` that holds models: `SurfaceSalesKitFall2026`, `ASUAgenticShowcase`, `SurfaceCES2027`, `OfflinePptxForge`.
 
@@ -142,7 +145,14 @@ When it loads a model on the GPU or CPU, the kit writes its shorter context wind
 
 ### NVIDIA GPU libraries (Surface Laptop Ultra)
 
-The Arm64 CUDA runtime that Foundry Local downloads leaves out some cuDNN libraries, and Phi-4 mini needs them on the GPU. On first run, **Get ready** downloads pinned cuDNN 9.26 and NVRTC 13.4 wheels from PyPI (about 210 MB) and checks them by SHA-256. The kit then loads them before Foundry Local starts. Without them, a model that needs them falls back down its list and the demos still run.
+The NVIDIA-arm64 package runs Foundry Local 2.3.1, the first release that loads Qwen3.8 27B. The other packages stay on 2.1.0 until they're tested again on their silicon. Foundry Local downloads its CUDA runtime but not all of NVIDIA's libraries (S25 says to install them separately): the 2.3.1 runtime has no CUDA runtime, cuBLAS or cuDNN, and the 2.1.0 runtime leaves out cuDNN libraries that Phi-4 mini needs on the GPU. So on first run, **Get ready** downloads NVIDIA's own wheels, pinned by version and checked by SHA-256:
+
+- CUDA runtime 13.4 and cuBLAS 13.7, about 160 MB (NVIDIA-arm64 package only).
+- cuDNN 9.26 and NVRTC 13.4, about 210 MB.
+
+It gets them from PyPI, or from NVIDIA's package index (pypi.nvidia.com) when PyPI's file host can't be reached, and reuses a copy another Surface demo app already has. The kit loads them before Foundry Local starts. Without them, a model that needs them falls back down its list and the demos still run.
+
+Foundry Local 2.3.1 keeps its runtimes in the kit's own folder, `%LOCALAPPDATA%\SurfaceSalesKitFall2026\foundry-runtime`, because it makes its own runtime the active one in the folder it uses and deletes the others there. The models stay in the shared folders, so they aren't downloaded twice.
 
 ## Build and test
 
@@ -152,6 +162,9 @@ You need the .NET 10 SDK. Restore uses NuGet.
 # Build and run (Arm64)
 dotnet build src\SalesKit -c Release -r win-arm64 -p:Platform=ARM64
 src\SalesKit\bin\ARM64\Release\net10.0-windows10.0.26100.0\win-arm64\SurfaceSalesKitFall2026.exe
+
+# The same build as the NVIDIA-arm64 package, with Foundry Local 2.3.1 (the default is 2.1.0)
+dotnet build src\SalesKit -c Release -r win-arm64 -p:Platform=ARM64 -p:KitSilicon=NVIDIA -p:FoundryLocalVersion=2.3.1
 
 # Publish the four packages to dist\SurfaceSalesKitFall2026-<package>\, start-check each, and zip them
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Kit.ps1 -Zip
@@ -163,7 +176,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Kit.ps1 -Package
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Kit.ps1 -Live -Screenshots -RunDemos
 ```
 
-`Build-Kit.ps1` publishes each package self-contained, so a Surface needs no .NET or Windows App SDK install. Each package folder also gets `Test-ThisPC.cmd`, `Install-Shortcut` and `Test-Kit` (each with a `.cmd`), this README, `docs\TEST-PLAN.md`, `docs\SELLER-GUIDE.md` and `README-FIRST.txt`. The start check runs the self-test, checks that the probe names the package, and opens the window on a sample device of the package's family to check every page. x64 packages run under emulation on Arm64 Windows. Arm64 packages can't run on x64 Windows, so their start check is skipped there.
+`Build-Kit.ps1` publishes each package self-contained, so a Surface needs no .NET or Windows App SDK install. It builds the NVIDIA-arm64 package with Foundry Local 2.3.1 and the others with 2.1.0, and checks the version of the Foundry Local library in each package folder. Each package folder also gets `Test-ThisPC.cmd`, `Install-Shortcut` and `Test-Kit` (each with a `.cmd`), this README, `docs\TEST-PLAN.md`, `docs\SELLER-GUIDE.md` and `README-FIRST.txt`. The start check runs the self-test, checks that the probe names the package, and opens the window on a sample device of the package's family to check every page. x64 packages run under emulation on Arm64 Windows. Arm64 packages can't run on x64 Windows, so their start check is skipped there.
 
 | `Test-Kit.ps1` option | What it does |
 | --- | --- |
@@ -183,6 +196,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Kit.ps1 -Live -Sc
 | `--probe` | Prints what the kit reads from this PC (or the simulated one), where local AI runs, its class, the planned models, the demos it opens and the package the PC takes. |
 | `--self-test` | Checks tiers, model plans, demo availability, routing, redaction, packages, industry workflows, memory tiers and talk-track sources, and runs the device kit's own self-test. No models needed. Exit code 3 on failure. |
 | `--live-test [--allow-download]` | Loads this PC's models and runs every open demo and industry workflow, measured. Exit code 4 on failure. |
+| `--plan-as ID` | Test mode for `--live-test`: plans the models as the sample device `ID` would, then loads and runs them on this PC. `ID` must take this PC's package; on a 128 GB Surface Laptop Ultra, that's how to run the smaller Ultra tiers' plans. It doesn't limit the memory the models can use, so it checks the models, windows and placements of a tier, not that they fit. |
 | `--lane npu\|gpu\|cpu` | Test mode: runs every model on one chip when it can, instead of where the plan puts it. |
 | `--restore-windows` | Puts back any model's `genai_config.json` still holding the kit's shorter context window (if the kit was stopped while it loaded a model), in every model folder the kit shares, then exits. The kit also does this each time it starts its models. |
 | `--screenshot DIR [--run-demos]` | Opens the app without taking focus, checks every page through UI Automation, saves screenshots and a `<profile>-ui.json`, then exits. |
@@ -198,11 +212,36 @@ Environment variables:
 
 Logs are written to `%LOCALAPPDATA%\SurfaceSalesKitFall2026\logs`.
 
+The kit opts its process out of Windows power throttling (EcoQoS), which Windows can apply to a window that's behind slides or minimized and to a test run with no window, so the models run at full speed and the timings hold. The live report says whether it took effect (`powerThrottlingOff`).
+
 The device kit in `src\SurfaceDeviceKit` and `src\SurfaceDeviceKit.FoundryLocal` is a copy of the one in the Surface Hybrid Intelligence Studio repository (`devicekit\`). Change both together, so that every demo built on it reads a Surface the same way.
 
 ## Tested
 
-Version 3.0.0:
+Version 3.0.0-rc2, with Qwen3.8 27B for code generation and Foundry Local 2.3.1 in the NVIDIA-arm64 package:
+
+- **Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU), NVIDIA-arm64 package, `Test-ThisPC.cmd`:** READY, 8 of 8 checks, in 455 s with the models already downloaded.
+  - 785 self-test checks, and 177 UI checks with 29 screenshots, with every open demo and all eight industry workflows run again through the window.
+  - All three models loaded where the plan put them, on the GPU (CUDA): Phi-4 mini in 6.4 to 6.5 s, Qwen3.8 27B in 116.2 to 117.3 s and gpt-oss 20B in 13.9 to 14.2 s. Each loaded with the kit's shorter context window, and each model's `genai_config.json` was put back as soon as it had loaded.
+  - Qwen3.8 27B: 62.4 to 62.9 tokens per second, with first words in 0.17 to 0.18 s.
+  - Phi-4 mini: 50.7 to 59.3 tokens per second, with first words in 0.13 to 0.17 s.
+  - gpt-oss 20B: 16 of 16 industry drafts kept every key detail on the first run, at 67.8 to 70.2 tokens per second.
+  - The NPU demo is greyed on this PC, as planned.
+- **GPU memory, same PC and build, `--live-test` with the kit's own GPU memory sampled:** with all three models loaded and every demo and workflow run, the kit used at most 38.1 GB, inside the 41.7 GB its plan counts for them. In that run Qwen3.8 27B wrote 63.8 tokens per second, and gpt-oss 20B kept every key detail in all eight drafts on the first run. The first time gpt-oss 20B ran with Foundry Local 2.3.1's runtime, its warm-up took 43 s; in every later run it took 5.3 to 5.4 s.
+- **Each smaller Ultra's plan, same PC and build, `--live-test --plan-as`:** the kit planned its models as on the sample Ultra with that memory and split, ran them on this PC, and its own GPU memory was sampled. Every run passed with no second tries, and every model loaded where the plan put it, on the GPU (CUDA) unless the table says CPU. The 48 GB maximum plans the same models as the 64 GB default, and the 128 GB default the same as its maximum, so those two weren't run again.
+
+  | Plan | Models | Passed (greyed) | Kit's GPU count | Most GPU memory used |
+  | --- | --- | --- | --- | --- |
+  | 24 GB, 8 GB GPU | Phi-4 mini (drafting and workflows) | 14 (2) | 5.6 GB | 8.5 GB, and 8.4 GB in a second run |
+  | 32 GB, 14.5 GB GPU | Qwen2.5-Coder 14B; Phi-4 mini on the CPU | 15 (1) | 11.4 GB | 10.8 GB |
+  | 32 GB, 16 GB GPU | Qwen2.5-Coder 14B, Qwen2.5 1.5B | 7 (9: the workflows are greyed) | 13.7 GB | 13.6 GB |
+  | 48 GB, 22.5 GB GPU | Qwen2.5-Coder 14B, Phi-4 mini | 15 (1) | 17.0 GB | 17.5 GB |
+  | 64 GB, 30.5 GB GPU | Qwen2.5-Coder 14B, Phi-4 mini, Qwen2.5 14B | 15 (1) | 28.4 GB | 28.6 GB |
+  | 64 GB, 48 GB GPU | Qwen3.8 27B, Phi-4 mini, gpt-oss 20B | 15 (1) | 41.7 GB | 39.8 GB |
+
+  Speeds on this PC: Qwen2.5-Coder 14B 27.4 to 27.7 tokens per second, Qwen2.5 14B 27.2 to 27.7 with 8 of 8 drafts right on the first run, Phi-4 mini on the CPU 22.3 to 24.4 (first words in 0.4 to 2.2 s, 8 of 8 drafts), Qwen2.5 1.5B 96.6 to 143, and Qwen3.8 27B 63.1. This checks the plans and the models, not a smaller GPU's memory: each run had all of this GPU's memory to use. Two plans used a little more than the kit counts: 48 GB by 0.47 GB (the kit lets models use 20.5 GB of that split) and 64 GB by 0.25 GB (0.11 GB past the 28.5 GB it lets models use). The 24 GB plan's Phi-4 mini held 4.1 GB once loaded, then took about 2 GB more at its warm-up and 2 GB more at the first recap, although its KV cache, at the 8K window the kit gave it, is 1 GB. A 24 GB Ultra's GPU gets 8 GB, so check that tier on one (`docs\TEST-PLAN.md`, section 5).
+
+Version 3.0.0-rc1, with Qwen2.5-Coder 14B for code generation and Foundry Local 2.1.0 in every package:
 
 - **Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU), NVIDIA-arm64 package, `Test-ThisPC.cmd`:** READY, 8 of 8 checks, in 238 s with the models already downloaded.
   - 776 self-test checks, and 177 UI checks with 29 screenshots, with every open demo and all eight industry workflows run again through the window.
@@ -243,7 +282,7 @@ Version 2.0.0, the kit this one builds on:
 
 ## Rules for what the kit says
 
-- Every number is measured live on the device, worked out from the kit's model catalog, or cited (S1 to S24 in the app).
+- Every number is measured live on the device, worked out from the kit's model catalog, or cited (S1 to S25 in the app).
 - No speed or battery comparisons, and no savings figures.
 - Lead with **Builder PC** for Surface Laptop Ultra, and don't lead with Copilot+ for it or for Snapdragon X2 Plus.
 - Say "confirm on the exact SKU" for configuration-dependent features and memory options.

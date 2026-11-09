@@ -83,6 +83,9 @@ public sealed partial class FoundryEngine
         catalog.Models.TryGetValue(alias, out var spec);
         string title = spec?.Title ?? alias;
         if (enforceClassCap && spec is not null && catalog.ModelClasses.Rank(spec.Class) > catalog.ModelClasses.Rank(lane.ClassCap)) return (null, null);
+        // Older SDKs may list a build they cannot load (Foundry Local 2.1 lists Qwen3.8 27B), so the catalog says which SDK it needs.
+        if (spec?.MinFoundryLocal is { Length: > 0 } min && Version.TryParse(min, out var needed) && SdkVersion < needed)
+            return (null, $"{title} needs Foundry Local {min} or later; this build uses {SdkVersion.ToString(3)}.");
 
         var model = await GetModelAsync(alias, ct);
         if (model is null) return (null, $"{title} is not in this PC's model catalog.");
@@ -133,6 +136,7 @@ public sealed partial class FoundryEngine
             Lane = lane.Id, Device = laneLabel, Ep = bestEp, EpLabel = EngineFormat.EpLabel(bestEp), VariantId = best.Id,
             FileGb = bestGb, RequiredGb = catalog.LoadCost(spec, lane.Id, bestGb), Cached = bestCached, Task = best.Info.Task ?? "",
             ContextTokens = window, Variant = best,
+            TemplateKwargs = spec?.ChatTemplateKwargs is { Count: > 0 } kwargs ? System.Text.Json.JsonSerializer.Serialize(kwargs) : null,
         }, null);
     }
 
@@ -162,6 +166,7 @@ public sealed partial class FoundryEngine
                     ParamsB = spec?.Params ?? 0, Lane = device.ToLowerInvariant(), Device = device, Ep = ep, EpLabel = EngineFormat.EpLabel(ep),
                     VariantId = variant.Id, FileGb = (variant.Info.FileSizeMb ?? 0) / 1024.0, Cached = cached,
                     Task = variant.Info.Task ?? "", Variant = variant,
+                    TemplateKwargs = spec?.ChatTemplateKwargs is { Count: > 0 } kwargs ? System.Text.Json.JsonSerializer.Serialize(kwargs) : null,
                     ContextTokens = variant.Info.ContextLength is > 0 ? variant.Info.ContextLength : cached ? await ModelWindow.ReadAsync(variant, ct) : null,
                 });
             }

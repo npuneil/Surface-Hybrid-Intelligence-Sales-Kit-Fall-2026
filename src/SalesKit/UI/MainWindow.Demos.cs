@@ -31,12 +31,14 @@ internal sealed partial class MainWindow
     private readonly Dictionary<DemoId, Button> _chips = [];
     private readonly ContentControl _demoHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch };
     private DemoId _selected = DemoId.Recap;
+    private DemoId? _openedOn;
     private bool _demoBusy;
 
     private FrameworkElement BuildDemosPage()
     {
         var chips = new AdaptiveGrid(240, 4).With(_assessment.Ordered.Select(d => DemoChip(Demos.Get(d.Id))).ToArray());
         SelectDemo(_assessment.Ordered.First(d => d.Available).Id);
+        _openedOn = _selected;
         return Page(Stack(20,
             Stack(4, H2("Live demos"),
                 Body("Each demo runs on this Surface and is measured live. Demos this Surface can't run are greyed out, with the Surface that runs them." +

@@ -40,29 +40,18 @@ public sealed partial class FoundryEngine
                     await model.DownloadAsync(p => progress?.Invoke($"Downloading {choice.Title}: {p:0}%"), ct);
                 }
                 progress?.Invoke($"Loading {choice.Title} on the {choice.LaneLabel}...");
-                var clock = Stopwatch.StartNew();
-                WindowCap? cap = null;
                 LoadedModel loaded;
-                try
+                try { loaded = await StartAsync(choice, cached, progress, ct); }
+                catch (WarmUpException failure) when (choice.Lane == "gpu")
                 {
-                    if (!await model.IsLoadedAsync(ct))
-                    {
-                        if (choice.IsChat) cap = await CapWindowAsync(choice, ct);
-                        await model.LoadAsync(ct);
-                    }
-                    loaded = new LoadedModel { Model = model, Choice = choice, WasCached = cached, LoadSeconds = clock.Elapsed.TotalSeconds };
-                    if (cap is not null) loaded.ContextTokens = cap.Window;
-                    if (loaded.ContextTokens is not > 0) loaded.ContextTokens = await ModelWindow.ReadAsync(model, ct);
-                    if (choice.IsChat)
-                    {
-                        // The warm-up runs before the build's own config goes back, so a runtime that reads it on first use still sees the cap.
-                        progress?.Invoke($"Warming up {choice.Title}...");
-                        clock.Restart();
-                        await GenerateCoreAsync(loaded, "", "Reply with OK.", new GenOptions { MaxTokens = 4, AllowEmpty = true, Temperature = 0 }, null, ct);
-                        loaded.WarmSeconds = clock.Elapsed.TotalSeconds;
-                    }
+                    // A GPU build that loads but fails its first answer gets one clean reload before the plan falls back:
+                    // Qwen3.8 27B on CUDA failed one warm-up in five loads on a Surface Laptop Ultra (CUDA graph capture,
+                    // "capturing stream has unjoined work"), and later loads warmed up normally. Its reload took 16 s, not 115 s.
+                    Log($"Warm-up of {choice.VariantId} failed ({EngineFormat.FirstLine(failure.InnerException!.Message)}); unloading it and loading it once more.");
+                    await UnloadAfterFailureAsync(model);
+                    progress?.Invoke($"{choice.Title} did not warm up; loading it once more on the {choice.LaneLabel}...");
+                    loaded = await StartAsync(choice, cached, progress, ct);
                 }
-                finally { if (cap is not null) PutBackWindow(choice, cap); }
                 lock (_loaded) _loaded[choice.VariantId] = loaded;
                 Log($"Loaded {choice.VariantId} on {choice.Device}/{choice.EpLabel}: load {loaded.LoadSeconds:0.0} s, warm {loaded.WarmSeconds:0.0} s");
                 return loaded;
@@ -71,16 +60,55 @@ public sealed partial class FoundryEngine
             catch (DownloadRequiredException) { throw; }
             catch (Exception exception)
             {
-                Log($"Load {choice.VariantId} failed: {exception}");
+                var cause = exception is WarmUpException warm ? warm.InnerException! : exception;
+                Log($"Load {choice.VariantId} failed: {cause}");
                 _failed.Add(choice.VariantId);
-                try { if (await model.IsLoadedAsync(CancellationToken.None)) await model.UnloadAsync(CancellationToken.None); }
-                catch (Exception unload) { Log("Unload after a failed start also failed: " + unload.Message); }
-                throw new ModelLoadException($"{choice.Title} could not start on the {choice.LaneLabel}: {EngineFormat.FirstLine(exception.Message)}",
-                    [$"{choice.Title} could not start on the {choice.LaneLabel}: {EngineFormat.FirstLine(exception.Message)}"]);
+                await UnloadAfterFailureAsync(model);
+                throw new ModelLoadException($"{choice.Title} could not start on the {choice.LaneLabel}: {EngineFormat.FirstLine(cause.Message)}",
+                    [$"{choice.Title} could not start on the {choice.LaneLabel}: {EngineFormat.FirstLine(cause.Message)}"]);
             }
         }
         finally { _modelGate.Release(); }
     }
+
+    /// <summary>Caps the context window, loads the model and warms a chat model up with a four-token answer.
+    /// A failed warm-up throws <see cref="WarmUpException"/>, so the caller can tell a model that loaded but would not answer from one that did not load.</summary>
+    private async Task<LoadedModel> StartAsync(ResolvedModel choice, bool cached, Action<string>? progress, CancellationToken ct)
+    {
+        var model = choice.Variant;
+        var clock = Stopwatch.StartNew();
+        WindowCap? cap = null;
+        try
+        {
+            if (!await model.IsLoadedAsync(ct))
+            {
+                if (choice.IsChat) cap = await CapWindowAsync(choice, ct);
+                await model.LoadAsync(ct);
+            }
+            var loaded = new LoadedModel { Model = model, Choice = choice, WasCached = cached, LoadSeconds = clock.Elapsed.TotalSeconds };
+            if (cap is not null) loaded.ContextTokens = cap.Window;
+            if (loaded.ContextTokens is not > 0) loaded.ContextTokens = await ModelWindow.ReadAsync(model, ct);
+            if (choice.IsChat)
+            {
+                // The warm-up runs before the build's own config goes back, so a runtime that reads it on first use still sees the cap.
+                progress?.Invoke($"Warming up {choice.Title}...");
+                clock.Restart();
+                try { await GenerateCoreAsync(loaded, "", "Reply with OK.", new GenOptions { MaxTokens = 4, AllowEmpty = true, Temperature = 0 }, null, ct); }
+                catch (Exception exception) when (exception is not OperationCanceledException) { throw new WarmUpException(exception); }
+                loaded.WarmSeconds = clock.Elapsed.TotalSeconds;
+            }
+            return loaded;
+        }
+        finally { if (cap is not null) PutBackWindow(choice, cap); }
+    }
+
+    private async Task UnloadAfterFailureAsync(IModel model)
+    {
+        try { if (await model.IsLoadedAsync(CancellationToken.None)) await model.UnloadAsync(CancellationToken.None); }
+        catch (Exception unload) { Log("Unload after a failed start also failed: " + unload.Message); }
+    }
+
+    private sealed class WarmUpException(Exception inner) : Exception(inner.Message, inner);
 
     /// <summary>
     /// Gives a chat build on the GPU or CPU the context window <see cref="KvRule"/> allows for this load (see <see cref="ModelWindow.Cap"/>):
@@ -98,7 +126,9 @@ public sealed partial class FoundryEngine
             var cap = ModelWindow.Cap(folder, Service.Catalog.KvCache, laneId);
             if (cap is not null)
                 Log($"Context window for {choice.VariantId}: {cap.Plan.Window:N0} tokens for this load instead of the build's {cap.Plan.BuildWindow:N0}, " +
-                    $"so its KV cache takes {cap.Plan.KvGb:0.00} GB instead of {cap.Plan.BuildKvGb:0.00} GB.");
+                    (cap.Plan.Blocks is { } blocks
+                        ? $"in {blocks:N0} KV blocks, so its KV cache takes {cap.Plan.KvGb:0.00} GB instead of up to {cap.Plan.BuildKvGb:0.00} GB."
+                        : $"so its KV cache takes {cap.Plan.KvGb:0.00} GB instead of {cap.Plan.BuildKvGb:0.00} GB."));
             return cap;
         }
         catch (OperationCanceledException) { throw; }

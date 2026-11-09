@@ -12,7 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="2.1.0" />
+    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="$(FoundryLocalVersion)" />
     <ProjectReference Include="..\SurfaceDeviceKit\SurfaceDeviceKit.csproj" />
   </ItemGroup>
 

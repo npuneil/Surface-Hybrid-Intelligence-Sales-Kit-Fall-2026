@@ -60,7 +60,24 @@ internal static class RoleCatalog
 
     internal static readonly string[] NpuModels = ["phi-4-mini", "phi-3.5-mini", "qwen2.5-1.5b", "qwen2.5-0.5b"];
 
-    internal static readonly string[] CodeModels = ["qwen2.5-coder-14b", "qwen2.5-coder-7b"];
+    internal static readonly string[] CodeModels = [FlagshipCode, "qwen2.5-coder-14b", "qwen2.5-coder-7b"];
+
+    /// <summary>The biggest code model (a CUDA-only build). It is offered only on a GPU with room for it next to the biggest workflow
+    /// model and the first drafting model, so it never pushes those down their ladders.</summary>
+    internal const string FlagshipCode = "qwen3.8-27b";
+
+    /// <summary>GPU memory the flagship code model needs with the biggest workflow model and the first drafting model beside it.</summary>
+    internal static double FlagshipNeedGb(string laneId, Dk.Catalog? catalog = null)
+    {
+        catalog ??= Dk.Catalog.Default;
+        double total = 0;
+        foreach (string alias in new[] { FlagshipCode, IndustryModels[0], DraftModels[0] })
+        {
+            if (!catalog.Models.TryGetValue(alias, out var spec) || spec.SizeFor(laneId) is not { } size) return double.PositiveInfinity;
+            total += Math.Round(catalog.LoadCost(spec, laneId, size.Gb), 2, MidpointRounding.AwayFromZero);
+        }
+        return total;
+    }
 
     internal static readonly string[] DraftModels = ["phi-4-mini", "phi-3.5-mini", "qwen2.5-1.5b"];
 
@@ -98,7 +115,10 @@ internal static class RoleCatalog
         IEnumerable<(string Alias, Dk.LaneInfo Lane)> pairs = role switch
         {
             "npu" => from lane in lanes.Where(l => forcedLane is not null || l.Id == "npu") from alias in NpuModels select (alias, lane),
-            "code" => from lane in lanes.Where(l => forcedLane is not null || IsCodeLane(l)) from alias in CodeModels select (alias, lane),
+            "code" => from lane in lanes.Where(l => forcedLane is not null || IsCodeLane(l))
+                      from alias in CodeModels
+                      where alias != FlagshipCode || lane.BudgetGb + 1e-9 >= FlagshipNeedGb(lane.Id, catalog)
+                      select (alias, lane),
             "draft" => (from lane in lanes from alias in DraftModels select (alias, lane)).Concat(from lane in lanes select (DraftFallback, lane)),
             // Planned after drafting, so where drafting runs Phi-4-mini, the workflows share it.
             "industry" => (from lane in lanes.Where(l => forcedLane is not null || IsCodeLane(l)) from alias in IndustryModels select (alias, lane))

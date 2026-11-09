@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "catalogVersion": "2026.11.2",
-  "about": "Data-only knowledge for the Surface device kit. Nothing here is a measured result. NPU TOPS are vendor-rated figures, model sizes are file sizes from the Foundry Local catalog as seen on a Surface Laptop Ultra (CUDA and CPU variants), and every plan is re-checked against the live Foundry Local catalog at run time. KV cache shapes come from each model's Hugging Face config.json and the builds' genai_config.json files (checked 2026-11-05). phi-4-mini has no Qualcomm NPU build in the live catalog (checked on a Snapdragon X2 Elite), so noBuild keeps the planners off that lane. Confirm everything on the exact SKU.",
+  "catalogVersion": "2026.11.3",
+  "about": "Data-only knowledge for the Surface device kit. Nothing here is a measured result. NPU TOPS are vendor-rated figures, model sizes are file sizes from the Foundry Local catalog as seen on a Surface Laptop Ultra (CUDA and CPU variants), and every plan is re-checked against the live Foundry Local catalog at run time. KV cache shapes come from each model's Hugging Face config.json and the builds' genai_config.json files (checked 2026-11-05). phi-4-mini has no Qualcomm NPU build in the live catalog (checked on a Snapdragon X2 Elite), so noBuild keeps the planners off that lane. qwen3.8-27b has only a CUDA GPU build (checked on a Surface Laptop Ultra, 2026-11-08); Foundry Local 2.1 lists it but cannot load it, so minFoundryLocal keeps older engines off it, and chatTemplateKwargs turns its thinking off so answers start with the code. Its kv entry counts the 16 of its 64 layers that keep a KV cache (the other 48 keep a small fixed-size state), from its genai_config.json. Confirm everything on the exact SKU.",
   "ramTiers": [8, 16, 24, 32, 48, 64, 96, 128],
   "tierTolerance": 0.08,
   "thresholds": {
@@ -21,7 +21,7 @@
     "cpu": { "basis": "ram", "fraction": 0.45, "reserveGb": 6.0 }
   },
   "kvCache": {
-    "note": "ONNX Runtime GenAI builds that share the past and present buffers reserve the KV cache for the whole context window when the model loads, so a 128K window can take more memory than the weights. The kit gives a chat model at most maxWindow tokens (npuWindow on an NPU), then halves that while the cache would take more than targetGb, but never below minWindow (or the model's own window when that is smaller). It writes that window into the build's genai_config.json for the load and puts the original back straight after. A model's kv entry is its layers, KV heads and head size from its Hugging Face config.json and its builds' genai_config.json files, and its own window. The CPU builds keep the cache in 32-bit floats; GPU and NPU builds in 16-bit. Models without a kv entry are planned on their weights and runtime overhead only.",
+    "note": "ONNX Runtime GenAI builds that share the past and present buffers reserve the KV cache for the whole context window when the model loads, so a 128K window can take more memory than the weights. The kit gives a chat model at most maxWindow tokens (npuWindow on an NPU), then halves that while the cache would take more than targetGb, but never below minWindow (or the model's own window when that is smaller). It writes that window into the build's genai_config.json for the load and puts the original back straight after. Builds with a paged KV cache (engine.dynamic_batching) reserve num_blocks blocks of block_size tokens instead, for each memory profile they list; the kit sizes those to the same window. A model's kv entry is its layers, KV heads and head size from its Hugging Face config.json and its builds' genai_config.json files, and its own window. The CPU builds keep the cache in 32-bit floats; GPU and NPU builds in 16-bit. Models without a kv entry are planned on their weights and runtime overhead only.",
     "maxWindow": 16384,
     "npuWindow": 4096,
     "minWindow": 4096,
@@ -182,6 +182,7 @@
     "qwen3-14b": { "title": "Qwen3 14B", "params": 14.8, "class": "L", "task": "chat", "thinks": true, "sizeMb": { "gpu": 9302, "cpu": 9530 } },
     "deepseek-r1-14b": { "title": "DeepSeek-R1 Distill Qwen 14B", "params": 14.8, "class": "L", "task": "chat", "thinks": true, "sizeMb": { "gpu": 10065, "cpu": 11786 }, "kv": { "layers": 48, "kvHeads": 8, "headSize": 128, "window": 131072 } },
     "gpt-oss-20b": { "title": "gpt-oss 20B", "params": 20.9, "class": "XL", "task": "chat", "thinks": true, "sizeMb": { "gpu": 11366, "cpu": 12552 }, "kv": { "layers": 24, "kvHeads": 8, "headSize": 64, "window": 131072 } },
+    "qwen3.8-27b": { "title": "Qwen3.8 27B", "params": 27, "class": "XL", "task": "chat", "chatTemplateKwargs": { "enable_thinking": false }, "sizeMb": { "gpu": 18336 }, "kv": { "layers": 16, "kvHeads": 4, "headSize": 256, "window": 262144 }, "minFoundryLocal": "2.3.1" },
     "whisper-tiny": { "title": "Whisper tiny", "params": 0.04, "class": "XS", "task": "stt", "sizeMb": { "gpu": 85, "cpu": 131 } },
     "whisper-base": { "title": "Whisper base", "params": 0.07, "class": "XS", "task": "stt", "sizeMb": { "gpu": 123, "cpu": 205 } },
     "whisper-small": { "title": "Whisper small", "params": 0.24, "class": "XS", "task": "stt", "sizeMb": { "gpu": 301, "cpu": 438 } },

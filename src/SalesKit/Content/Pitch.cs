@@ -118,6 +118,10 @@ internal static class Pitch
             "Yes. Microsoft brought a GPU-optimized gpt-oss-20b to Windows in Foundry Local, and the kit loads it next to the code and drafting models " +
             "from 64 GB with the NVIDIA app maximum, or at 128 GB by default. Memory tiers shows every size.",
             ["S24", "S17"]),
+        new("\"How big a coding model can the Ultra run?\"",
+            "Qwen3.8 27B, which Microsoft optimized in Foundry Local for NVIDIA GPUs. The kit runs it with CUDA next to the industry and drafting models " +
+            "from 64 GB with the NVIDIA app maximum, or at 128 GB by default, and Qwen2.5-Coder 14B from 32 GB. Memory tiers shows every size.",
+            ["S25", "S17"]),
     ];
 
     internal static readonly string[] Dos =
@@ -196,6 +200,9 @@ internal static class Pitch
         new("S24", "Available today: gpt-oss-20B model on Windows with GPU acceleration (Windows Developer Blog, 5 Aug 2025)",
             "https://blogs.windows.com/windowsdeveloper/2025/08/05/available-today-gpt-oss-20b-model-on-windows-with-gpu-acceleration-further-pushing-the-boundaries-on-the-edge/",
             "Brings GPU-optimized gpt-oss-20B model variants to Windows devices; try it in Foundry Local or AI Toolkit."),
+        new("S25", "Bring Agentic Coding On-Device with Foundry Local (Microsoft Foundry Blog, 5 Nov 2026)",
+            "https://devblogs.microsoft.com/foundry/foundry-local-agentic-coding-qwen3-8-27b/",
+            "Foundry Local \"optimizes the full Qwen3.8-27B inference pipeline on Nvidia GPUs\", with CUDA graph fusions tuned for the SM121 architecture; about 18 GB at 4 bits; Macs and AMD GPUs are planned next."),
     ];
 
     /// <summary>Phrases the kit must never say: unsupported comparisons, unverified numbers and absolute claims.</summary>

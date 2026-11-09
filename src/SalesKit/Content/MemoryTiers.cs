@@ -170,6 +170,29 @@ internal static class MemoryTiers
         }
     }
 
+    /// <summary>The coder every size gets from <see cref="CodeFromGb"/> up, where the biggest coder doesn't take over: "Qwen2.5-Coder 14B".</summary>
+    internal static string? BaseCodeTitle =>
+        CodeFromGb is { } from ? Ultra.First(t => t.InstalledGb == from).Default.Code?.Title : null;
+
+    /// <summary>"Qwen3.8 27B", when some split runs the biggest coder.</summary>
+    internal static string? FlagshipCodeTitle =>
+        Ultra.SelectMany(t => t.Splits).Select(s => s.Code).FirstOrDefault(c => c?.Alias == RoleCatalog.FlagshipCode)?.Title;
+
+    /// <summary>Where the biggest coder runs: "from 64 GB with the NVIDIA app maximum, or at 128 GB by default".</summary>
+    internal static string? FlagshipCodeSizes => FirstSizes(s => s.Code?.Alias == RoleCatalog.FlagshipCode);
+
+    /// <summary>The first memory sizes whose split passes: "from 64 GB with the NVIDIA app maximum, or at 128 GB by default", or null.</summary>
+    internal static string? FirstSizes(Func<TierSplit, bool> passes)
+    {
+        var withMax = Ultra.FirstOrDefault(t => t.Maximum is { } m && passes(m));
+        var withDefault = Ultra.FirstOrDefault(t => passes(t.Default));
+        var ways = new List<string>();
+        if (withMax is not null && (withDefault is null || withMax.InstalledGb < withDefault.InstalledGb))
+            ways.Add($"from {withMax.InstalledGb} GB with the NVIDIA app maximum");
+        if (withDefault is not null) ways.Add($"{(ways.Count > 0 ? "or " : "")}at {withDefault.InstalledGb} GB by default");
+        return ways.Count == 0 ? null : string.Join(", ", ways);
+    }
+
     /// <summary>Chip families whose NPU the kit uses: sample id prefix, name in a headline, short name.</summary>
     internal static readonly (string Prefix, string Name, string Short)[] NpuChips =
     [
@@ -274,35 +297,33 @@ internal static class MemoryTiers
         var tiers = Ultra;
         if (tiers.Count == 0) yield break;
 
-        // Code generation: the memory sizes whose every split runs it (from the smallest such size up), and which coder each gets.
+        // Code generation: the memory sizes whose every split runs it (from the smallest such size up), and which coder each gets. The
+        // biggest coder has its own line, next.
         if (CodeFromGb is { } codeFrom)
         {
-            var coding = tiers.Where(t => t.InstalledGb >= codeFrom).ToList();
+            var coding = tiers.Where(t => t.InstalledGb >= codeFrom && t.Default.Code!.Alias != RoleCatalog.FlagshipCode).ToList();
             var groups = new List<(string Title, int From)>();
             foreach (var t in coding)
                 if (groups.Count == 0 || groups[^1].Title != t.Default.Code!.Title) groups.Add((t.Default.Code!.Title, t.InstalledGb));
             string list = string.Join(", ", groups.Select((g, i) => $"{g.Title} {(i == 0 && groups.Count > 1 ? "at" : "from")} {g.From} GB"));
             var without = tiers.Where(t => t.InstalledGb < codeFrom).ToList();
-            yield return without.Count == 0
-                ? $"Every Surface Laptop Ultra memory size runs local code generation on its RTX GPU: {list}."
-                : $"Surface Laptop Ultra runs local code generation on its RTX GPU with {list}. " +
-                  $"At {string.Join(" and ", without.Select(t => $"{t.InstalledGb} GB"))}, the GPU gets at most " +
-                  $"{string.Join(" and ", without.Select(t => Gb((t.Maximum ?? t.Default).GpuMemoryGb)))}, too little for a code model.";
+            if (groups.Count > 0)
+                yield return without.Count == 0
+                    ? $"Every Surface Laptop Ultra memory size runs local code generation on its RTX GPU: {list}."
+                    : $"Surface Laptop Ultra runs local code generation on its RTX GPU with {list}. " +
+                      $"At {string.Join(" and ", without.Select(t => $"{t.InstalledGb} GB"))}, the GPU gets at most " +
+                      $"{string.Join(" and ", without.Select(t => Gb((t.Maximum ?? t.Default).GpuMemoryGb)))}, too little for a code model.";
         }
+
+        // The biggest coder, offered only where it fits next to the biggest workflow and drafting models.
+        if (FlagshipCodeSizes is { } codeWays && FlagshipCodeTitle is { } coder)
+            yield return $"{coder} takes over code generation next to the industry and drafting models {codeWays}.";
 
         // The biggest general model next to the code and drafting models: the first sizes that get it, by default and at the maximum.
         string biggest = RoleCatalog.IndustryModels[0];
-        var withMax = tiers.FirstOrDefault(t => t.Maximum?.Industry?.Alias == biggest);
-        var withDefault = tiers.FirstOrDefault(t => t.Default.Industry?.Alias == biggest);
-        string? title = (withMax?.Maximum ?? withDefault?.Default)?.Industry?.Title;
-        if (title is not null)
-        {
-            var ways = new List<string>();
-            if (withMax is not null && (withDefault is null || withMax.InstalledGb < withDefault.InstalledGb))
-                ways.Add($"from {withMax.InstalledGb} GB with the NVIDIA app maximum");
-            if (withDefault is not null) ways.Add($"{(ways.Count > 0 ? "or " : "")}at {withDefault.InstalledGb} GB by default");
-            yield return $"{title} runs the industry workflows next to the code and drafting models {string.Join(", ", ways)}.";
-        }
+        string? title = tiers.SelectMany(t => t.Splits).Select(s => s.Industry).FirstOrDefault(i => i?.Alias == biggest)?.Title;
+        if (title is not null && FirstSizes(s => s.Industry?.Alias == biggest) is { } ways)
+            yield return $"{title} runs the industry workflows next to the code and drafting models {ways}.";
 
         // Headroom on the biggest split.
         var top = tiers[^1].Maximum ?? tiers[^1].Default;

@@ -6,7 +6,7 @@ For SSPs and PDMs. The kit is one Windows app that shows Hybrid Intelligence liv
 
 ## Get ready the day before
 
-1. Get the zip for your Surface from wherever your team shared the kit (it's also on the kit's [v3.0.0-rc1 release](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit-Fall-2026/releases/tag/v3.0.0-rc1) on GitHub, for those with access). Right-click it, select **Properties**, tick **Unblock**, then **OK**, and extract it to a local folder such as `C:\Demos`, not a OneDrive-synced folder.
+1. Get the zip for your Surface from wherever your team shared the kit (it's also on the kit's [v3.0.0-rc2 release](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit-Fall-2026/releases/tag/v3.0.0-rc2) on GitHub, for those with access). Right-click it, select **Properties**, tick **Unblock**, then **OK**, and extract it to a local folder such as `C:\Demos`, not a OneDrive-synced folder.
 
    | Your Surface | Zip |
    | --- | --- |
@@ -16,10 +16,11 @@ For SSPs and PDMs. The kit is one Windows app that shows Hybrid Intelligence liv
    | Surface Laptop Studio or Surface Book with an NVIDIA GPU | `SurfaceSalesKitFall2026-NVIDIA-x64-3.0.0.zip` |
 
 2. Double-click `Install-Shortcut.cmd` to add the kit to Start.
-3. On Wi-Fi, open the kit and select **Get ready** on **Your Surface**. The first time, it downloads the models this Surface needs: about 24 GB on a 128 GB Surface Laptop Ultra (Phi-4 mini, Qwen2.5-Coder 14B and gpt-oss 20B), and less on the others. When the header shows **Local AI ready**, the kit works offline.
+3. On Wi-Fi, open the kit and select **Get ready** on **Your Surface**. The first time, it downloads the models this Surface needs: about 33 GB on a 128 GB Surface Laptop Ultra (Phi-4 mini, Qwen3.8 27B and gpt-oss 20B), and the same or less on the others. When the header shows **Local AI ready**, the kit works offline.
 4. Double-click `Test-ThisPC.cmd` and wait for **READY**. Kit windows open and close by themselves; leave the PC alone until it finishes.
 5. On **Industries**, run the customer's workflow once on this Surface and read the draft, so you know what it will show (see [Which model writes the draft](#which-model-writes-the-draft)).
 6. Before the meeting, close other AI apps. They share the GPU or NPU with the kit.
+7. Open the kit a few minutes before you present. It loads its models when it opens, and on a Surface Laptop Ultra that runs Qwen3.8 27B (128 GB, or 64 GB at the NVIDIA app maximum) that model alone takes about 2 minutes. Start when the header shows **Local AI ready**.
 
 ## The five-minute demo
 
@@ -43,18 +44,21 @@ Lead with **Builder PC**. Surface Laptop Ultra shares one pool of memory between
 | 24 GB | 8 GB (8 GB) | Greyed: too little GPU memory for a code model | Phi-4 mini, GPU | Shares Phi-4 mini, GPU |
 | 32 GB | 14.5 GB (16 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, CPU (at the maximum: Qwen2.5 1.5B, GPU) | Shares Phi-4 mini, CPU (greyed at the maximum) |
 | 48 GB | 22.5 GB (32 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | Shares Phi-4 mini (at the maximum: Qwen2.5 14B, GPU) |
-| 64 GB | 30.5 GB (48 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | Qwen2.5 14B, GPU (at the maximum: gpt-oss 20B, GPU) |
-| 128 GB | 62.5 GB (96 GB) | Qwen2.5-Coder 14B, GPU | Phi-4 mini, GPU | gpt-oss 20B, GPU |
+| 64 GB | 30.5 GB (48 GB) | Qwen2.5-Coder 14B, GPU (at the maximum: Qwen3.8 27B, GPU) | Phi-4 mini, GPU | Qwen2.5 14B, GPU (at the maximum: gpt-oss 20B, GPU) |
+| 128 GB | 62.5 GB (96 GB) | Qwen3.8 27B, GPU | Phi-4 mini, GPU | gpt-oss 20B, GPU |
 
 Lines to say, worked out on the page from these plans:
 
 - "Surface Laptop Ultra runs local code generation on its RTX GPU with Qwen2.5-Coder 14B from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model."
+- "Qwen3.8 27B takes over code generation next to the industry and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
 - "gpt-oss 20B runs the industry workflows next to the code and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
-- "At 128 GB with 96 GB for the GPU, 63 GB of GPU memory is still free with all three models loaded: room for about 5 more 14B-class models."
+- "At 128 GB with 96 GB for the GPU, 52.3 GB of GPU memory is still free with all three models loaded: room for about 4 more 14B-class models."
+
+Qwen3.8 27B is the coding model Microsoft optimized in Foundry Local for NVIDIA GPUs (S25). On the Ultra it runs on the RTX GPU with CUDA, NVIDIA's own GPU platform, as the kit's other GPU models do. If a customer asks how big a coding model the Ultra runs, the **Talk track** page has the answer.
 
 To change the split: open the NVIDIA app, go to **System** > **Advanced** > **Dedicated GPU Memory (GB)**, pick the split (Windows keeps at least 16 GB), then restart. On a 32 GB Ultra, keep the default: at the maximum, Windows keeps 16 GB, Phi-4 mini no longer fits, and the industry workflows are greyed.
 
-Be precise about the numbers. The splits for 24 to 64 GB come from a third-party test of the NVIDIA app (S17), not from a Surface; both 128 GB splits were measured on a Surface Laptop Ultra. The model plans are catalog estimates. They count each model's memory for the conversation at the context window the kit gives it, which is smaller than the model's own so that it fits. On the 128 GB Ultra with 96 GB for the GPU, the kit used at most 29.9 GB of GPU memory with all three models loaded, inside the 31.0 GB the plan counts. Confirm memory options on the exact SKU.
+Be precise about the numbers. The splits for 24 to 64 GB come from a third-party test of the NVIDIA app (S17), not from a Surface; both 128 GB splits were measured on a Surface Laptop Ultra. The model plans are catalog estimates. They count each model's memory for the conversation at the context window the kit gives it, which is smaller than the model's own so that it fits. On the 128 GB Ultra with 96 GB for the GPU, the kit used at most 38.1 GB of GPU memory with all three models loaded, inside the 41.7 GB the plan counts. Confirm memory options on the exact SKU.
 
 ## Snapdragon and Intel Surfaces
 
@@ -127,7 +131,8 @@ Don't:
 | "The draft missed: ... Run it again." | Select **Run on this Surface** again. The model writes live, so each run differs a little, and the kit flags a draft that leaves out a key detail. |
 | On Surface Laptop Ultra, an industry draft starts after a pause | That's expected. gpt-oss 20B thinks before it writes ("Thinking it through on this Surface"), for up to about 20 seconds; the retail list thinks longest. Fill the pause with the "Say this" line. |
 | A demo is greyed | It says why and names the Surface that runs it. |
-| A model loads slowly or falls back to another chip | Close other AI apps, then select **Get ready** again. |
+| A model loads slowly | Close other AI apps. On Surface Laptop Ultra, Qwen3.8 27B takes about 2 minutes to load each time the kit opens. |
+| The kit falls back to another model or chip, such as Qwen2.5-Coder 14B in place of Qwen3.8 27B | Close other AI apps, then close the kit and open it again. A model that couldn't start isn't tried again until the kit opens again. |
 | "Windows protected your PC" | The zip wasn't unblocked. Select **More info** > **Run anyway**, or unblock the zip and extract it again. |
 
 The full test plan for each Surface is in `TEST-PLAN.md`, and `README.md` explains how the kit plans its models.

@@ -514,6 +514,14 @@ internal static class Headless
             && MemoryTiers.MediaLocked(MediaWorkflows.Find("voice-energy")!, small.Industry, small.Speech) is null
             && MemoryTiers.MediaLine(small.Industry, small.Vision, small.Speech).EndsWith($" {health.Title} needs Whisper large-v3 turbo.", StringComparison.Ordinal),
             smallWhy);
+        var series3 = Tiers.Assess(SimulatedDevices.Find("intel-series-3-24")!.Hardware);
+        var elite32 = Tiers.Assess(SimulatedDevices.Find("snapdragon-x-elite-32")!.Hardware);
+        string voiceWhy = series3.Speech is null ? MemoryTiers.MediaMissing("speech", series3.Industry) : "";
+        string photoWhy = elite32.Vision is null ? MemoryTiers.MediaMissing("vision", elite32.Industry) : "";
+        checks.Add("media", "a greyed photo or voice card's reason agrees with its subject (voice notes need, photo reading needs)",
+            voiceWhy.StartsWith("Voice notes need more memory than is left next to the other demo models on this Surface. ", StringComparison.Ordinal)
+            && photoWhy.StartsWith("Photo reading needs more memory than is left next to the other demo models on this Surface. ", StringComparison.Ordinal),
+            $"{voiceWhy} | {photoWhy}");
         var top = Tiers.Assess(SimulatedDevices.Find("nvidia-n1x-128-gpu96")!.Hardware);
         checks.Add("media", "the 96 GB split runs all four photo and voice workflows",
             all.All(m => MemoryTiers.MediaLocked(m, top.Industry, MemoryTiers.MediaOf(top.Vision, top.Speech, m.Role)) is null));

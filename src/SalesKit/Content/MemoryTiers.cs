@@ -208,7 +208,7 @@ internal static class MemoryTiers
     internal static string MediaMissing(string role, Placement? industry, MediaWorkflow? m = null) =>
         (industry is null
             ? "Photo reading and voice notes hand what they read and hear to the industry workflows, and those don't run on this Surface."
-            : $"{RoleCatalog.Purpose(role)} needs more memory than is left next to the other demo models on this Surface.") + ShowOn(role, m);
+            : $"{RoleCatalog.Purpose(role)} {(role == "speech" ? "need" : "needs")} more memory than is left next to the other demo models on this Surface.") + ShowOn(role, m);
 
     /// <summary>Why a photo or voice workflow doesn't run on a Surface with this plan, and where to show it; null where it runs.</summary>
     internal static string? MediaLocked(MediaWorkflow m, Placement? industry, Placement? reader) =>

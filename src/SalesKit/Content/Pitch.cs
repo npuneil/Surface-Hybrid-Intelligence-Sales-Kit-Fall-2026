@@ -58,7 +58,7 @@ internal static class Pitch
         "Your Surface (30 s): \"The kit just read this PC: its CPU, GPU, NPU and memory, and which AI tiers it can show.\"",
         "Meeting recap (45 s): run it, then point at the line under the answer: \"That ran here. Nothing went to the cloud.\"",
         "Local or cloud? (45 s): click Everyday, Needs the web, then Private + big. \"Sensitive data stays local; the cloud gets only what it needs.\"",
-        "Industry workflow (60 s): on Industries, pick the customer's industry and run the sample. \"Their kind of notes, a draft for their people to review, and none of it left the PC.\"",
+        "Industry workflow (60 s): on Industries, pick the customer's industry and run the sample. For retail, manufacturing, healthcare or energy, run its photo or voice version under Photo and voice where this Surface opens it. \"Their kind of notes, a draft for their people to review, and none of it left the PC.\"",
         "Your tier demo (60 s): Runs on the NPU on a Copilot+ PC, or Local code generation on a Surface Laptop Ultra. On the Ultra, open Memory tiers to match the memory size to the models.",
         "Close (30 s): \"Every Surface does hybrid AI. Copilot+ PCs run AI on the NPU. Surface Laptop Ultra builds the models: pick its memory for the biggest model the team needs. One Microsoft stack manages it all.\"",
     ];
@@ -225,6 +225,7 @@ internal static class Pitch
         foreach (var d in Dos) yield return ("do", d);
         foreach (var d in Demos.All) yield return ($"demo {d.Id}", string.Join(" ", d.Title, d.OneLiner, d.Say, d.WhereItRuns));
         foreach (var item in Industries.AllText()) yield return item;
+        foreach (var item in MediaWorkflows.AllText()) yield return item;
         foreach (var item in MemoryTiers.AllText()) yield return item;
     }
 

@@ -43,10 +43,12 @@ internal sealed partial class MainWindow
                 Body((_assessment.Industry is null
                         ? $"Eight everyday jobs, one per industry, that run live on {MemoryTiers.WorkflowsRunOn()}. "
                         : "Eight everyday jobs, one per industry, run live on this Surface. ") +
-                    "Every company, person and record in them is fictional, nothing leaves the PC, and each answer is a draft for a professional to review.")),
+                    "Every company, person and record in them is fictional, nothing leaves the PC, and each answer is a draft for a professional to review. " +
+                    "Four of them also start from a photo of handwritten notes or a voice note: see Photo and voice.")),
             model,
             chips,
             _industryHost,
+            BuildMediaSection(),
             Section("Where the workflows run",
                 "The same eight workflows on every Surface Laptop Ultra split and on Intel and Snapdragon Surfaces. Worked out from the device kit's " +
                 "catalog the same way the kit plans this Surface; Memory tiers shows each split.", WorkflowTable())));
@@ -79,27 +81,29 @@ internal sealed partial class MainWindow
 
     private FrameworkElement IndustryChip(Workflow w)
     {
-        var content = Stack(6,
+        var button = ChipButton(Stack(6,
             Row(8, Glyph(w.Glyph, 18), Text(w.Industry, 15, Ink, FontWeights.SemiBold)),
             Text(w.Title, 12, AccentDeep, FontWeights.SemiBold),
-            Small(w.OneLiner));
-        var button = new Button
-        {
-            Content = content,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            VerticalContentAlignment = VerticalAlignment.Top,
-            Padding = new Thickness(16, 14, 16, 14),
-            CornerRadius = new CornerRadius(12),
-            Background = Card,
-            BorderBrush = Line,
-            BorderThickness = new Thickness(1),
-        };
+            Small(w.OneLiner)));
         button.Click += (_, _) => SelectIndustry(w.Id);
         _industryChips[w.Id] = button;
         return Named(button, "industry-chip-" + w.Id, $"{w.Industry}: {w.Title}");
     }
+
+    /// <summary>A card-like button for picking a workflow; the selected one gets an accent border.</summary>
+    private static Button ChipButton(UIElement content) => new()
+    {
+        Content = content,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Left,
+        VerticalContentAlignment = VerticalAlignment.Top,
+        Padding = new Thickness(16, 14, 16, 14),
+        CornerRadius = new CornerRadius(12),
+        Background = Card,
+        BorderBrush = Line,
+        BorderThickness = new Thickness(1),
+    };
 
     internal void SelectIndustry(string id)
     {
@@ -204,6 +208,7 @@ internal sealed partial class MainWindow
                 _ => "Waiting for local AI.",
             };
         }
+        RefreshMediaControls();
     }
 
     /// <summary>Runs the workflow with the current input, streaming the draft into the Draft card. The built-in sample is checked: the

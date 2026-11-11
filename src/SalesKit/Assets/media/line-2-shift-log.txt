@@ -1,0 +1,11 @@
+FABRIKAM PLANT 3 - LINE 2 SHIFT LOG
+Night shift 11/03 - Luis Ortega
+02:15 burrs on brackets, part FB-2207 (hourly check)
+Lot L-5531: about 1,200 parts since 23:40,
+400 already packed for Contoso Motors
+Die 14 at 182,000 hits - sharpening due at 180,000
+02:30 line stopped, parts since 23:40 held in cage B
+03:10 recheck: same burr on 6 of 20 samples
+Spare die 14B in, first 50 parts after restart OK
+Need by 08:00: customer notification decision,
+sort of held parts, root cause with tooling

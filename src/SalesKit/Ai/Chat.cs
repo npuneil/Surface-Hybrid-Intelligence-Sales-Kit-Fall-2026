@@ -40,11 +40,27 @@ internal static class Chat
     {
         try
         {
-            var r = await engine.Foundry.GenerateAsync(model.Inner, system, prompt,
-                new Fl.GenOptions { MaxTokens = options.MaxTokens, Temperature = options.Temperature, AllowEmpty = options.AllowEmpty, ReasoningEffort = options.ReasoningEffort }, onText, ct);
-            return new GenerationResult(r.Text, r.FirstTokenSeconds, r.TotalSeconds, r.OutputTokens, r.TokensMeasured, r.Cancelled,
-                r.ModelLabel, r.Ep, r.Device, r.DecodeSeconds);
+            var r = await engine.Foundry.GenerateAsync(model.Inner, system, prompt, ToFoundry(options), onText, ct);
+            return FromFoundry(r);
         }
         catch (Fl.ModelOutputException exception) { throw new ModelOutputException(exception.Message); }
     }
+
+    /// <summary>A chat turn with a PNG image before the prompt, on a vision-language model.</summary>
+    internal static async Task<GenerationResult> RunWithImageAsync(
+        KitEngine engine, LoadedModel model, string system, string prompt, byte[] png, GenOptions options, Action<string>? onText, CancellationToken ct)
+    {
+        try
+        {
+            var r = await engine.Foundry.GenerateWithImageAsync(model.Inner, system, prompt, png, ToFoundry(options), onText, ct);
+            return FromFoundry(r);
+        }
+        catch (Fl.ModelOutputException exception) { throw new ModelOutputException(exception.Message); }
+    }
+
+    private static Fl.GenOptions ToFoundry(GenOptions options) =>
+        new() { MaxTokens = options.MaxTokens, Temperature = options.Temperature, AllowEmpty = options.AllowEmpty, ReasoningEffort = options.ReasoningEffort };
+
+    private static GenerationResult FromFoundry(Fl.GenerationResult r) =>
+        new(r.Text, r.FirstTokenSeconds, r.TotalSeconds, r.OutputTokens, r.TokensMeasured, r.Cancelled, r.ModelLabel, r.Ep, r.Device, r.DecodeSeconds);
 }

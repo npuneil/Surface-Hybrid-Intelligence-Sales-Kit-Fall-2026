@@ -174,6 +174,66 @@ internal sealed partial class MainWindow
                 await CapturePageAsync(dir, "industries", "industry-" + w.Id, captures, Check, focus: view.Root);
             }
 
+            // Photo and voice: every chip and each sample, or why it isn't on this Surface; with --run-demos each one is read (or heard)
+            // and drafted live, and captured.
+            Check("photo and voice section shown", Find<FrameworkElement>(_root, "media-section") is not null);
+            foreach (var m in MediaWorkflows.All)
+                Check($"media chip {m.Id}", Find<Button>(_root, "media-chip-" + m.Id) is not null);
+            foreach (var m in MediaWorkflows.All)
+            {
+                SelectMedia(m.Id);
+                await Task.Delay(400);
+                var view = _mediaViews[m.Id];
+                Check($"{m.Id} shown", Find<TextBlock>(_root, "media-title")?.Text == m.Title, m.Title);
+                if (view.Run is null)
+                {
+                    string why = Find<TextBlock>(_root, "media-locked-text")?.Text ?? "missing";
+                    Check($"{m.Id} says why it is not on this Surface",
+                        why.Length > 40 && MemoryTiers.MediaLocked(m, _assessment.Industry, _assessment.Expected.GetValueOrDefault(m.Role)) == why, why);
+                    continue;
+                }
+                Check($"{m.Id} sample shown",
+                    m.Kind == MediaKind.Photo ? Find<Image>(_root, "media-image")?.Source is not null : view.Play?.IsEnabled == true, m.Asset);
+                Check($"{m.Id} model line", view.ModelLine?.Text.Length > 10, view.ModelLine?.Text ?? "missing");
+                if (!_options.RunDemos) continue;
+                if (_engine?.Role(m.Role) is { } loadedReader && !m.Accepts(loadedReader.Inner.Choice.Alias))
+                {
+                    Check($"{m.Id} says which model it needs", view.ModelLine?.Text == m.NeedsReader(loadedReader.Label), view.ModelLine?.Text ?? "");
+                    continue;
+                }
+                var run = Find<Button>(_root, "run-media-" + m.Id);
+                Check($"{m.Id} run button enabled", run?.IsEnabled == true, view.ModelLine?.Text ?? "");
+                if (run?.IsEnabled != true) continue;
+                async Task RunMediaAndWaitAsync()
+                {
+                    Invoke(run);
+                    await Task.Delay(300);
+                    var until = DateTime.UtcNow.AddMinutes(8);
+                    while ((_demoBusy || view.Cts is not null) && DateTime.UtcNow < until) await Task.Delay(400);
+                }
+                await RunMediaAndWaitAsync();
+                // When only the draft left a detail out, the note says "Run it again", so the check does that once, as a seller would.
+                MediaRun? first = null;
+                if (view.Error is null && view.Last is { Ok: false, Cancelled: false, MissedInReading.Length: 0, MissedInDraft.Length: > 0 } missed
+                    && missed.Heard.Length > 0)
+                {
+                    first = missed;
+                    await RunMediaAndWaitAsync();
+                }
+                Check($"{m.Id} ran", view.Error is null && view.Last?.Ok == true, (view.Error ?? view.Last?.Note ?? "no result") +
+                    (first is null ? "" : $" (second try; the first draft missed: {string.Join(", ", first.MissedInDraft)})"));
+                if (view.Last is { } last)
+                {
+                    var node = last.Describe();
+                    if (first is not null) node["firstTry"] = first.Describe();
+                    runs.Add(node);
+                    Check($"{m.Id} reading and draft shown", view.Heard!.Text.Length > 80 && view.Output!.Text.Length > 80
+                        && !view.Output.Text.Contains("<|", StringComparison.Ordinal) && view.Metrics!.Text.Contains(" on the ", StringComparison.Ordinal),
+                        view.Metrics!.Text);
+                }
+                await CapturePageAsync(dir, "industries", "media-" + m.Id, captures, Check, focus: view.Root);
+            }
+
             // Memory tiers: every Surface Laptop Ultra size and split, the Intel and Snapdragon cards, and at most one "This Surface" mark.
             await CapturePageAsync(dir, "tiers", "tiers", captures, Check);
             Check("memory tiers page shown", Find<TextBlock>(_root, "tiers-title") is not null);
@@ -188,14 +248,18 @@ internal sealed partial class MainWindow
                 Check($"tier card {t.InstalledGb} GB", Find<Border>(_root, $"tier-card-{t.InstalledGb}") is not null);
                 foreach (var s in t.Splits)
                 {
-                    foreach (string row in new[] { "gpu", "code", "industry" })
+                    foreach (string row in new[] { "gpu", "code", "industry", "vision", "speech" })
                         Check($"tier {s.ProfileId} {row} row", Find<TextBlock>(_root, $"tier-{s.ProfileId}-{row}")?.Text.Length > 3,
                             Find<TextBlock>(_root, $"tier-{s.ProfileId}-{row}")?.Text ?? "missing");
                     if (Find<FrameworkElement>(_root, "tier-this-" + s.ProfileId) is not null) (marks, marked) = (marks + 1, s.ProfileId);
                 }
             }
             foreach (var n in MemoryTiers.Npu)
+            {
                 Check($"NPU card {n.ProfileId}", Find<Border>(_root, "npu-tier-" + n.ProfileId) is not null);
+                Check($"NPU card {n.ProfileId} photo and voice line", Find<TextBlock>(_root, "npu-media-" + n.ProfileId)?.Text == n.MediaRuns,
+                    Find<TextBlock>(_root, "npu-media-" + n.ProfileId)?.Text ?? "missing");
+            }
             string? simulatedSplit = MemoryTiers.Ultra.SelectMany(t => t.Splits).Select(s => s.ProfileId)
                 .FirstOrDefault(id => string.Equals(id, SampleId, StringComparison.OrdinalIgnoreCase));
             Check("at most one split marked This Surface", simulatedSplit is null ? marks <= 1 : marks == 1 && marked == simulatedSplit, marked ?? "none");

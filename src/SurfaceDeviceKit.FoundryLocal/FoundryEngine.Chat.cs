@@ -28,6 +28,60 @@ public sealed partial class FoundryEngine
         finally { _generationGate.Release(); }
     }
 
+    /// <summary>Streams a reply about one image (PNG bytes) from a loaded vision-language model, measured like <see cref="GenerateAsync"/>.</summary>
+    public async Task<GenerationResult> GenerateWithImageAsync(
+        LoadedModel model, string system, string prompt, byte[] png, GenOptions? options = null, Action<string>? onText = null, CancellationToken ct = default)
+    {
+        if (!model.Choice.IsVision) throw new InvalidOperationException($"{model.Label} is a {model.Choice.Task} model, so it does not read images.");
+        if (png is not { Length: > 0 }) throw new ArgumentException("The image is empty.", nameof(png));
+        await _generationGate.WaitAsync(ct);
+        try { return await GenerateCoreAsync(model, system, prompt, options ?? new GenOptions(), onText, ct, png); }
+        catch (ModelOutputException exception) when (exception.Detail is not null)
+        {
+            Log($"{model.Id}: {exception.Message} {exception.Detail}");
+            throw;
+        }
+        finally { _generationGate.Release(); }
+    }
+
+    /// <summary>Transcribes one WAV file with a loaded speech model. Whisper hears up to 30 seconds a call, so longer audio goes in chunks.</summary>
+    public async Task<string> TranscribeFileAsync(LoadedModel model, string wavPath, string language = "en", CancellationToken ct = default)
+    {
+        if (!model.Choice.IsSpeech) throw new InvalidOperationException($"{model.Label} is a {model.Choice.Task} model, so it does not transcribe audio.");
+        await _generationGate.WaitAsync(ct);
+        try { return await TranscribeCoreAsync(model, wavPath, language, ct); }
+        finally { _generationGate.Release(); }
+    }
+
+    private static async Task<string> TranscribeCoreAsync(LoadedModel model, string wavPath, string language, CancellationToken ct)
+    {
+        using var session = new AudioSession(model.Model);
+        using var request = new Request();
+        request.AddItem(TextItem.OpenAIJson(new System.Text.Json.Nodes.JsonObject
+        {
+            ["model"] = model.Id, ["filename"] = wavPath, ["language"] = language,
+        }.ToJsonString()));
+        using var response = await session.ProcessRequestAsync(request, ct);
+        foreach (var item in response)
+        {
+            switch (item)
+            {
+                case SpeechResultItem speech:
+                    return (speech.Text ?? "").Trim();
+                case TextItem text when !string.IsNullOrWhiteSpace(text.Text):
+                    // Some runtimes return the OpenAI transcription JSON as text.
+                    string value = text.Text.Trim();
+                    if (value.StartsWith('{'))
+                    {
+                        try { return (System.Text.Json.Nodes.JsonNode.Parse(value)?["text"]?.GetValue<string>() ?? "").Trim(); }
+                        catch (System.Text.Json.JsonException) { }
+                    }
+                    return value;
+            }
+        }
+        return "";
+    }
+
     /// <summary>Asks the runtime how many tokens the prompt takes and whether it, plus the reply, fits the context window.</summary>
     public async Task<PromptFit?> PreflightAsync(LoadedModel model, string system, string prompt, int maxTokens, CancellationToken ct = default)
     {
@@ -60,12 +114,14 @@ public sealed partial class FoundryEngine
     }
 
     private static async Task<GenerationResult> GenerateCoreAsync(
-        LoadedModel model, string system, string prompt, GenOptions options, Action<string>? onText, CancellationToken ct)
+        LoadedModel model, string system, string prompt, GenOptions options, Action<string>? onText, CancellationToken ct, byte[]? png = null)
     {
         using var session = new ChatSession(model.Model);
         using var request = new Request();
         if (!string.IsNullOrWhiteSpace(system)) request.AddItem(MessageItem.System(system));
-        request.AddItem(MessageItem.User(prompt));
+        if (png is { Length: > 0 })
+            request.AddItem(new MessageItem(MessageRole.User, new List<Item> { ImageItem.CreateOwned("png", new ReadOnlyMemory<byte>(png)), new TextItem(prompt) }, null));
+        else request.AddItem(MessageItem.User(prompt));
         session.SetStreaming(true);
         var search = new SearchOptions { MaxOutputTokens = options.MaxTokens, Temperature = options.Temperature ?? 0.2f, TopP = 1.0f };
         var extra = new Dictionary<string, string>();

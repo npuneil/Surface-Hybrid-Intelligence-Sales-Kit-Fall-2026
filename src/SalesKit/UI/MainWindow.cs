@@ -266,7 +266,7 @@ internal sealed partial class MainWindow : Window
 
     private static string ReadyText(LoadedModel model) =>
         $"{model.Label}{(model.Params.Length > 0 ? $" ({model.Params})" : "")} on {LoadedModel.OnChip(model.Device, model.Ep)}. Ready" +
-        (model.LoadSeconds + model.WarmSeconds > 0.5 ? $", loaded in {Format.Seconds(model.LoadSeconds + model.WarmSeconds)}." : ".");
+        (model.ReadySeconds > 0.5 ? $", loaded in {Format.Seconds(model.ReadySeconds)}." : ".");
 
     private async Task<bool> ConfirmDownloadAsync(List<RolePlan> downloads)
     {
@@ -326,6 +326,7 @@ internal sealed partial class MainWindow : Window
         _closing.Cancel();
         foreach (var view in _demoViews.Values) view.Cts?.Cancel();
         foreach (var view in _industryViews.Values) view.Cts?.Cancel();
+        ShutdownMedia();
         if (_engine is { } engine)
         {
             try { Task.Run(() => engine.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(8)); }

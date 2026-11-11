@@ -68,8 +68,11 @@ internal sealed partial class MainWindow
             string industry = split.Industry is null
                 ? "nothing for the industry workflows (no model for them fits next to the others)"
                 : $"{MemoryTiers.Where(split.Industry)}{(split.IndustryShared ? " (shared)" : "")} for the industry workflows";
+            string media = split.Industry is null ? ""
+                : split.Vision is null && split.Speech is null ? " Photo reading and voice notes need more memory than is left."
+                : $" Photo reading gets {MemoryTiers.Where(split.Vision)} and voice notes get {MemoryTiers.Where(split.Speech)}.";
             text = $"{hw.MemoryLabel} with {MemoryTiers.Gb(split.GpuMemoryGb)} for the GPU ({which}). The kit plans {code}, " +
-                $"{MemoryTiers.Where(split.Draft)} for everyday drafting and {industry}, leaving {MemoryTiers.Gb(split.GpuLeftGb)} of GPU memory free.";
+                $"{MemoryTiers.Where(split.Draft)} for everyday drafting and {industry}, leaving {MemoryTiers.Gb(split.GpuLeftGb)} of GPU memory free.{media}";
         }
         else if (MemoryTiers.Npu.FirstOrDefault(n => string.Equals(n.ProfileId, SampleId, StringComparison.OrdinalIgnoreCase)) is { } npu)
             text = $"{npu.Chip} with {npu.InstalledGb} GB. {npu.Runs} Its card is under Intel and Snapdragon Surfaces.";
@@ -113,6 +116,8 @@ internal sealed partial class MainWindow
             ("code", "Code generation", s => MemoryTiers.Where(s.Code), false),
             ("draft", "Everyday drafting", s => MemoryTiers.Where(s.Draft), false),
             ("industry", "Industry workflows", s => MemoryTiers.Where(s.Industry) + (s.IndustryShared ? " (shared)" : ""), true),
+            ("vision", "Photo reading", s => s.Industry is null ? "Runs where the workflows do" : MemoryTiers.Where(s.Vision), false),
+            ("speech", "Voice notes", s => s.Industry is null ? "Runs where the workflows do" : MemoryTiers.Where(s.Speech), false),
             ("free", "GPU memory still free", s => MemoryTiers.Gb(s.GpuLeftGb), false),
             ("room", "Room for more 14B-class models", s => s.RoomFor14B == 0 ? "None" : $"About {s.RoomFor14B}", false),
             ("alone", "Biggest workflow model on its own", s => MemoryTiers.Where(s.IndustryAlone), false),
@@ -143,6 +148,7 @@ internal sealed partial class MainWindow
             Small($"{n.Chip} · {n.InstalledGb} GB"),
             pills,
             Body(n.Runs, Ink),
+            Id(Small(n.MediaRuns, Ink), "npu-media-" + n.ProfileId),
             Small(n.CopilotLine, n.InstalledGb >= MemoryTiers.CopilotPlusMinGb ? Muted : AmberInk),
             Cites(MemoryTiers.NpuSources.GetValueOrDefault(n.ProfileId) ?? [])), 18), "npu-tier-" + n.ProfileId);
     }

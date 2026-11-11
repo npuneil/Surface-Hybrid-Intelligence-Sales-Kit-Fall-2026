@@ -223,6 +223,45 @@ public static class ModelWindow
         return new WindowCap(config, plan);
     }
 
+    /// <summary>
+    /// Gives a speech build its whole decoder window for one load when its genai_config.json asks for less. Whisper large-v3 turbo's CUDA
+    /// build ships search.max_length 20 where its decoder holds model.context_length 448 tokens, so each 30-second part would end after
+    /// about 16 words, and Foundry Local's audio requests don't change the length. Like <see cref="Cap"/>, it keeps the build's own file
+    /// as genai_config.json.original until <see cref="Restore"/> puts it back. Returns null, with the build as it shipped, when the build
+    /// already allows its whole window or the file is not understood.
+    /// </summary>
+    public static WindowCap? OpenSpeechWindow(string folder)
+    {
+        if (ConfigPath(folder) is not { } config) return null;
+        string original = config + OriginalSuffix;
+        string text = File.ReadAllText(File.Exists(original) ? original : config);
+        long? length, window;
+        using (var document = JsonDocument.Parse(text, JsonOptions))
+        {
+            length = Positive(document.RootElement, "search", "max_length");
+            window = Positive(document.RootElement, "model", "context_length");
+        }
+        if (length is not { } shipped || window is not { } whole || shipped >= whole)
+        {
+            Restore(config);
+            return null;
+        }
+
+        string opened = MaxLength.Replace(text, m => m.Groups[1].Value + whole.ToString(System.Globalization.CultureInfo.InvariantCulture), 1);
+        using (var check = JsonDocument.Parse(opened, JsonOptions))
+            if (Positive(check.RootElement, "search", "max_length") != whole || Positive(check.RootElement, "model", "context_length") != whole)
+            {
+                Restore(config);
+                return null;
+            }
+
+        if (!File.Exists(original)) File.Copy(config, original);
+        string temp = config + ".kit-tmp";
+        File.WriteAllText(temp, opened, new UTF8Encoding(false));
+        File.Move(temp, config, overwrite: true);
+        return new WindowCap(config, new WindowPlan(whole, shipped, 0, 0));
+    }
+
     /// <summary>Puts a build's own genai_config.json back if the kit capped its window. True when a file was put back.</summary>
     public static bool Restore(string config)
     {

@@ -120,7 +120,7 @@ internal static class Headless
                 : $"not available. {lane.Note}"));
         foreach (var t in a.Tiers)
             text.AppendLine($"  [{(t.Available ? t.Partial ? "partly" : "ready" : "greyed"),-6}] {t.Name}: {t.Status}");
-        foreach (string role in RoleCatalog.PlanOrder)
+        foreach (string role in RoleCatalog.AllRoles)
             if (a.Expected.GetValueOrDefault(role) is { } p)
                 text.AppendLine($"  Model   {RoleCatalog.Purpose(role)}: {p.Summary}, about {p.RequiredGb:0.#} GB loaded");
         text.AppendLine($"  Order   {string.Join(", ", a.Ordered.Where(d => d.Available).Select(d => d.Id))}{(a.NpuFirst ? " (NPU first)" : "")}");
@@ -163,7 +163,11 @@ internal static class Headless
             checks.Add("tiers", $"{sample.Id} class", a.Class == sample.ExpectedClass, $"got '{a.Class}', expected '{sample.ExpectedClass}'");
             string want = $"{sample.Everyday}{sample.Npu}{sample.Builder}", got = Marks(a);
             checks.Add("tiers", $"{sample.Id} tiers", got == want, $"got {got}, expected {want}");
-            foreach (var (role, placement) in new[] { ("npu", sample.NpuModel), ("draft", sample.DraftModel), ("code", sample.CodeModel), ("industry", sample.IndustryModel) })
+            foreach (var (role, placement) in new[]
+            {
+                ("npu", sample.NpuModel), ("draft", sample.DraftModel), ("code", sample.CodeModel), ("industry", sample.IndustryModel),
+                ("vision", sample.VisionModel), ("speech", sample.SpeechModel),
+            })
             {
                 string have = a.Expected.GetValueOrDefault(role)?.Key ?? "-";
                 checks.Add("models", $"{sample.Id} {role}", have == (placement ?? "-"), $"got {have}, expected {placement ?? "-"}");
@@ -173,8 +177,16 @@ internal static class Headless
                 checks.Add("tiers", $"{sample.Id} {d.Id} greyed with a reason", d.Reason.Length > 10, d.Reason);
             var openRoles = a.Demos.Where(d => d.Available && d.Role.Length > 0).Select(d => d.Role).ToHashSet();
             if (sample.IndustryModel is not null) openRoles.Add("industry");
+            if (sample.IndustryModel is not null && sample.VisionModel is not null) openRoles.Add("vision");
+            if (sample.IndustryModel is not null && sample.SpeechModel is not null) openRoles.Add("speech");
             checks.Add("tiers", $"{sample.Id} roles match open demos and workflows", openRoles.SetEquals(a.Roles), string.Join(",", a.Roles));
-            checks.Add("tiers", $"{sample.Id} industry model loads last", a.Roles.Length == 0 || a.Industry is null || a.Roles[^1] == "industry", string.Join(",", a.Roles));
+            // Photo reading and voice notes hand their text to the workflow model, so they load after it and never without it.
+            int industryAt = Array.IndexOf(a.Roles, "industry");
+            bool mediaAfter = a.Roles.Select((r, i) => (r, i)).Where(x => RoleCatalog.MediaRoles.Contains(x.r)).All(x => industryAt >= 0 && x.i > industryAt);
+            checks.Add("tiers", $"{sample.Id} industry model loads after the demos, photo and voice after it",
+                (a.Industry is null || industryAt == a.Roles.Count(r => !RoleCatalog.MediaRoles.Contains(r)) - 1) && mediaAfter, string.Join(",", a.Roles));
+            checks.Add("tiers", $"{sample.Id} plans photo and voice only with the workflow model",
+                a.Industry is not null || (a.Vision is null && a.Speech is null), $"{a.Vision?.Key ?? "-"} {a.Speech?.Key ?? "-"}");
             if (sample.Npu == 'Y')
                 checks.Add("tiers", $"{sample.Id} leads with the NPU demo", a.NpuFirst && a.Ordered[0].Id == DemoId.Npu, string.Join(",", a.Ordered.Select(d => d.Id)));
             checks.Add("package", $"{sample.Id} package", KitPackage.Recommended(sample.Hardware) == PackageFor(sample.Id),
@@ -327,6 +339,7 @@ internal static class Headless
             && Pitch.Glossary.Length >= 10 && Pitch.Objections.Length >= 5 && Pitch.DemoFlow.Length == 6);
 
         IndustryChecks(checks);
+        MediaChecks(checks);
         HarmonyChecks(checks);
         TokenChecks(checks);
         MemoryChecks(checks);
@@ -378,6 +391,143 @@ internal static class Headless
             && Industries.All.All(w => named.Answer.Contains(w.Industry, StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>Photo and voice: four fictional samples with their exact words beside them, facts that survive how speech and handwriting
+    /// write IDs, word accuracy that reads numbers as spoken, recordings split in their pauses, and readers that use CUDA only on an
+    /// NVIDIA GPU and load only beside the workflow model.</summary>
+    private static void MediaChecks(Checks checks)
+    {
+        var all = MediaWorkflows.All;
+        checks.Add("media", "two photo and two voice workflows with unique ids, each on its own industry workflow",
+            all.Length == 4 && MediaWorkflows.Of(MediaKind.Photo).Count() == 2 && MediaWorkflows.Of(MediaKind.Voice).Count() == 2
+            && all.Select(m => m.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4
+            && all.Select(m => m.BaseId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 4 && all.All(m => Industries.Find(m.BaseId) is not null));
+        byte[] pngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        foreach (var m in all)
+        {
+            string source = m.Source;
+            checks.Add("media", $"{m.Id} sample and its words ship with the kit", File.Exists(m.AssetPath) && source.Length > 100, $"{m.Asset}: {source.Length} chars");
+            checks.Add("media", $"{m.Id} talk track", m.Title.Length > 3 && m.OneLiner.Length > 20 && m.Say.Length > 40
+                && m.SampleNote.Contains("fictional", StringComparison.Ordinal)
+                && m.Asset.EndsWith(m.Kind == MediaKind.Photo ? ".png" : ".wav", StringComparison.OrdinalIgnoreCase));
+            string[] missing = m.Facts.Concat(m.HeardFacts).Where(f => !MediaRunner.Has(source, f)).ToArray();
+            checks.Add("media", $"{m.Id} sample holds the checked facts", m.Facts.Length >= 3 && missing.Length == 0, string.Join(", ", missing));
+            checks.Add("media", $"{m.Id} words fit the workflow's input box", source.Length <= Demos.MaxInputChars, $"{source.Length}");
+            if (!File.Exists(m.AssetPath)) continue;
+            try
+            {
+                if (m.Kind == MediaKind.Photo)
+                {
+                    // WinRT decoding resumes on the thread pool, never on a caller's dispatcher.
+                    var image = Task.Run(() => Images.PrepareAsync(m.AssetPath)).GetAwaiter().GetResult();
+                    int side = Math.Max(image.Width, image.Height);
+                    checks.Add("media", $"{m.Id} photo is sent as a PNG at most {Images.MaxSide} px on its longest side",
+                        side <= Images.MaxSide && side >= Images.MaxSide / 2 && image.Png.AsSpan(0, 8).SequenceEqual(pngSignature), $"{image.Width}x{image.Height}");
+                }
+                else
+                {
+                    var (rate, pcm) = Wav.ReadMono(m.AssetPath);
+                    short[] samples = rate == Wav.WhisperRate ? pcm : Wav.Resample(pcm, rate, Wav.WhisperRate);
+                    double seconds = samples.Length / (double)Wav.WhisperRate;
+                    var parts = Wav.PlanChunks(samples, Wav.WhisperRate);
+                    bool tiled = parts.Count > 0 && parts[0].Start == 0 && parts[^1].End == samples.Length
+                        && parts.Zip(parts.Skip(1)).All(p => p.First.End == p.Second.Start) && parts.All(p => p.End - p.Start <= 28 * Wav.WhisperRate);
+                    checks.Add("media", $"{m.Id} recording splits into parts Whisper takes whole",
+                        rate >= Wav.WhisperRate && seconds is > 10 and < 120 && parts.Count >= 2 && tiled, $"{rate} Hz, {seconds:0.0} s, {parts.Count} parts");
+                }
+            }
+            catch (Exception exception)
+            {
+                checks.Add("media", $"{m.Id} sample opens", false, exception.Message);
+            }
+        }
+
+        checks.Add("media", "facts survive how speech and handwriting write IDs, and still need their own word",
+            MediaRunner.Has("transformer T 2 at the yard", "T2") && MediaRunner.Has("transformer T-2", "T2") && MediaRunner.Has("breaker D3", "D-3")
+            && MediaRunner.Has("pull SKU 88213 now", "88213") && MediaRunner.Has("die 14.", "Die 14") && MediaRunner.Has("INC 4471", "INC-4471")
+            && MediaRunner.Has("part FB\u20112207", "FB-2207") && MediaRunner.Has("on Thursday", "Thursday")
+            && !MediaRunner.Has("meet at 2 today", "T2") && !MediaRunner.Has("SKU 988213", "88213") && !MediaRunner.Has("INC-44712", "INC-4471")
+            && !MediaRunner.Has("die 145", "Die 14"));
+        var exact = Words.Errors("Lot L-5531: 40% scrap, 9,812 parts at 7.4 mm.", "lot l 5531 forty percent scrap nine thousand eight hundred twelve parts at seven point four mm");
+        var off = Words.Errors("Check transformer T2 on Thursday.", "Check transformer T3 on Tuesday.");
+        checks.Add("media", "word accuracy reads numbers as spoken and counts each wrong word",
+            exact.Errors == 0 && exact.ReferenceWords > 10 && off.Errors == 2 && Math.Abs(off.Accuracy - (1 - 2.0 / off.ReferenceWords)) < 1e-9,
+            $"{exact.Errors}/{exact.ReferenceWords}, {off.Errors}/{off.ReferenceWords}");
+
+        // 70 seconds of tone with quiet gaps at 20-21 s and 45-46 s: cuts land in the gaps, every part fits one Whisper window.
+        const int rate16 = Wav.WhisperRate;
+        var tone = new short[70 * rate16];
+        for (int i = 0; i < tone.Length; i++)
+        {
+            double t = i / (double)rate16;
+            bool quiet = t is >= 20 and < 21 || t is >= 45 and < 46;
+            tone[i] = quiet ? (short)0 : (short)(8000 * Math.Sin(2 * Math.PI * 220 * t));
+        }
+        var cuts = Wav.PlanChunks(tone, rate16);
+        bool inGaps = cuts.Count == 3 && cuts[0].End / (double)rate16 is >= 20 and <= 21 && cuts[1].End / (double)rate16 is >= 45 and <= 46;
+        checks.Add("media", "recordings are cut in their pauses, each part under 28 s", inGaps && cuts.All(c => c.End - c.Start <= 28 * rate16),
+            string.Join(" ", cuts.Select(c => $"{c.Start / (double)rate16:0.0}-{c.End / (double)rate16:0.0}")));
+        checks.Add("media", "a short recording is one part", Wav.PlanChunks(new short[10 * rate16], rate16).Count == 1 && Wav.PlanChunks([], rate16).Count == 0);
+        var trip = Wav.ReadMono(Wav.ToBytes(22050, tone.AsSpan(0, 22050)));
+        var down = Wav.Resample(tone.AsSpan(0, 24000).ToArray(), 24000, rate16);
+        checks.Add("media", "recordings round-trip and resample to 16 kHz",
+            trip.Rate == 22050 && trip.Pcm.AsSpan().SequenceEqual(tone.AsSpan(0, 22050)) && Math.Abs(down.Length - rate16) <= 1, $"{down.Length}");
+        try
+        {
+            var solid = Task.Run(() => Images.PrepareAsync(Images.SolidPng(8, 6), "self-check-solid")).GetAwaiter().GetResult();
+            checks.Add("media", "the warm-up image is a PNG Windows decodes", solid.Width == 8 && solid.Height == 6, $"{solid.Width}x{solid.Height}");
+        }
+        catch (Exception exception)
+        {
+            checks.Add("media", "the warm-up image is a PNG Windows decodes", false, exception.Message);
+        }
+
+        // The section says photo and voice run with CUDA on an NVIDIA GPU, else on the CPU; and only where the workflow model loads.
+        var offClaim = new List<string>();
+        var withoutWorkflows = new List<string>();
+        foreach (var s in SimulatedDevices.Profiles)
+        {
+            var plan = RoleCatalog.Expected(s.Hardware.Profile, RoleCatalog.AllRoles);
+            foreach (string role in RoleCatalog.MediaRoles)
+                if (plan.GetValueOrDefault(role) is { } p && !(p.Lane == "cpu" || (p.Lane == "gpu" && p.Ep == "CUDA" && s.Hardware.Profile.Lane("gpu")?.Vendor == "nvidia")))
+                    offClaim.Add($"{s.Id}:{p.Key}/{p.Ep}");
+            if (plan.GetValueOrDefault("industry") is null && RoleCatalog.MediaRoles.Any(r => plan.GetValueOrDefault(r) is not null)) withoutWorkflows.Add(s.Id);
+        }
+        checks.Add("media", "photo and voice run with CUDA on an NVIDIA GPU, else on the CPU", offClaim.Count == 0, string.Join(", ", offClaim.Take(6)));
+        checks.Add("media", "photo and voice load only where the workflow model does", withoutWorkflows.Count == 0, string.Join(", ", withoutWorkflows));
+
+        // A sample that names its models (the health dictation: Whisper large-v3 turbo) names ones its role loads, and what the tests found.
+        var readers = new Dictionary<string, HashSet<string>>
+        {
+            ["vision"] = [.. RoleCatalog.VisionGpuModels, .. RoleCatalog.VisionCpuModels],
+            ["speech"] = [.. RoleCatalog.SpeechGpuModels, .. RoleCatalog.SpeechCpuModels],
+        };
+        var strays = all.Where(m => m.Readers is { } r && (r.Length == 0 || m.ReadersTested.Length < 40 || !r.All(readers[m.Role].Contains)))
+            .Select(m => m.Id).ToList();
+        checks.Add("media", "a sample that names its models names ones its role loads, and what the tests found", strays.Count == 0, string.Join(",", strays));
+        var health = MediaWorkflows.Find("voice-health")!;
+        var small = Tiers.Assess(SimulatedDevices.Find("nvidia-n1x-24")!.Hardware);
+        string smallWhy = MemoryTiers.MediaLocked(health, small.Industry, small.Speech) ?? "";
+        checks.Add("media", "where Whisper small takes the voice notes, the health dictation says it needs turbo, why, and where to show it",
+            small.Speech?.Alias == "whisper-small"
+            && smallWhy.StartsWith($"{health.Title} needs Whisper large-v3 turbo, and this Surface transcribes voice notes with Whisper small. ", StringComparison.Ordinal)
+            && smallWhy.Contains("lisinopril", StringComparison.Ordinal) && smallWhy.EndsWith(" Show it on a Surface Laptop Ultra with 48 GB or more.", StringComparison.Ordinal)
+            && MemoryTiers.MediaLocked(MediaWorkflows.Find("voice-energy")!, small.Industry, small.Speech) is null
+            && MemoryTiers.MediaLine(small.Industry, small.Vision, small.Speech).EndsWith($" {health.Title} needs Whisper large-v3 turbo.", StringComparison.Ordinal),
+            smallWhy);
+        var top = Tiers.Assess(SimulatedDevices.Find("nvidia-n1x-128-gpu96")!.Hardware);
+        checks.Add("media", "the 96 GB split runs all four photo and voice workflows",
+            all.All(m => MemoryTiers.MediaLocked(m, top.Industry, MemoryTiers.MediaOf(top.Vision, top.Speech, m.Role)) is null));
+        // No sample device needs voice notes first, so squeeze the 96 GB split: 8.5 GB left on the GPU after the 41.74 GB core, and 1.5 on
+        // the CPU. Photo reading first, Qwen3-VL 8B (7.95) leaves room only for Whisper small: three workflows. Voice notes first, turbo
+        // (1.40) and Qwen3-VL 4B (5.06) both fit on the GPU: all four.
+        var wide = SimulatedDevices.Find("nvidia-n1x-128-gpu96")!.Hardware.Profile;
+        var squeezed = wide with { Lanes = [.. wide.Lanes.Select(l => l.Id switch { "gpu" => l with { BudgetGb = 50.24 }, "cpu" => l with { BudgetGb = 1.5 }, _ => l })] };
+        var pair = RoleCatalog.Expected(squeezed, RoleCatalog.AllRoles);
+        checks.Add("media", "voice notes go first where that runs more of the photo and voice workflows",
+            pair["industry"]?.Key == "gpt-oss-20b@gpu" && pair["vision"]?.Key == "qwen3-vl-4b-instruct@gpu" && pair["speech"]?.Key == "whisper-large-v3-turbo@gpu",
+            string.Join(" ", RoleCatalog.AllRoles.Select(r => $"{r}={pair.GetValueOrDefault(r)?.Key}")));
+    }
+
     /// <summary>gpt-oss: the Harmony filter keeps only the final answer, however the stream is cut.</summary>
     private static void HarmonyChecks(Checks checks)
     {
@@ -424,11 +574,11 @@ internal static class Headless
         int[] sizes = [24, 32, 48, 64, 128];
         var most = new Dictionary<int, double> { [24] = 8, [32] = 16, [48] = 32, [64] = 48, [128] = 96 };
         var usual = new Dictionary<int, double> { [24] = 8, [32] = 14, [48] = 22, [64] = 30, [128] = 62 };
-        // GPU memory the models hold, and the workflow model each split could load with no demo model next to it.
+        // GPU memory the models hold (photo and voice models included), and the workflow model each split could load with no demo model next to it.
         var held = new Dictionary<string, double>
         {
-            ["nvidia-n1x-24"] = 5.64, ["nvidia-n1x-32"] = 11.36, ["nvidia-n1x-32-gpu16"] = 13.74, ["nvidia-n1x-48"] = 17.00, ["nvidia-n1x-48-gpu32"] = 28.36,
-            ["nvidia-n1x-64"] = 28.36, ["nvidia-n1x-64-gpu48"] = 41.74, ["nvidia-n1x-128"] = 41.74, ["nvidia-n1x-128-gpu96"] = 41.74,
+            ["nvidia-n1x-24"] = 5.64, ["nvidia-n1x-32"] = 11.36, ["nvidia-n1x-32-gpu16"] = 13.74, ["nvidia-n1x-48"] = 18.40, ["nvidia-n1x-48-gpu32"] = 29.76,
+            ["nvidia-n1x-64"] = 28.36, ["nvidia-n1x-64-gpu48"] = 43.14, ["nvidia-n1x-128"] = 51.09, ["nvidia-n1x-128-gpu96"] = 51.09,
         };
         var alone = new Dictionary<string, string>
         {
@@ -466,8 +616,11 @@ internal static class Headless
                 checks.Add("memory", $"{s.ProfileId} code generation as worked out by hand",
                     (s.Code?.Key ?? "-") == (sample.CodeModel ?? "-") && (s.Code is null || s.Code.Lane == "gpu"), s.Code?.Key ?? "-");
                 checks.Add("memory", $"{s.ProfileId} industry workflows as worked out by hand", (s.Industry?.Key ?? "-") == (sample.IndustryModel ?? "-"), s.Industry?.Key ?? "-");
+                checks.Add("memory", $"{s.ProfileId} photo reading and voice notes as worked out by hand",
+                    (s.Vision?.Key ?? "-") == (sample.VisionModel ?? "-") && (s.Speech?.Key ?? "-") == (sample.SpeechModel ?? "-"),
+                    $"{s.Vision?.Key ?? "-"} {s.Speech?.Key ?? "-"}");
                 checks.Add("memory", $"{s.ProfileId} biggest workflow model on its own", s.IndustryAlone?.Key == alone.GetValueOrDefault(s.ProfileId), s.IndustryAlone?.Key ?? "-");
-                int room = s.ProfileId switch { "nvidia-n1x-128" => 1, "nvidia-n1x-128-gpu96" => 4, _ => 0 };
+                int room = s.ProfileId switch { "nvidia-n1x-128-gpu96" => 3, _ => 0 };
                 checks.Add("memory", $"{s.ProfileId} room for {room} more 14B-class models", s.RoomFor14B == room, $"{s.RoomFor14B}");
             }
         }
@@ -491,11 +644,29 @@ internal static class Headless
                 && (n.Industry?.Key ?? "-") == (sample.IndustryModel ?? "-"), n.Runs);
             checks.Add("memory", $"{n.ProfileId} says where the industry workflows run, or why not",
                 n.Draft is not null && n.Runs.Contains(n.Industry is null ? "The industry workflows need " : "industry workflows", StringComparison.Ordinal), n.Runs);
+            checks.Add("memory", $"{n.ProfileId} photo reading and voice notes as worked out by hand, and the card says so",
+                (n.Vision?.Key ?? "-") == (sample.VisionModel ?? "-") && (n.Speech?.Key ?? "-") == (sample.SpeechModel ?? "-")
+                && (n.Vision is null || n.MediaRuns.Contains($"Photo reading runs {n.Vision.Title} on the {n.Vision.Device}", StringComparison.Ordinal))
+                && (n.Speech is null || n.MediaRuns.Contains($"voice notes run {n.Speech.Title} on the {n.Speech.Device}", StringComparison.Ordinal)), n.MediaRuns);
         }
+
+        // The headroom line counts every model loaded on the biggest split, photo and voice included.
+        var biggest = MemoryTiers.Ultra[^1].Maximum ?? MemoryTiers.Ultra[^1].Default;
+        checks.Add("memory", "the 96 GB split loads five models and has room for three more 14B-class models",
+            biggest.ProfileId == "nvidia-n1x-128-gpu96" && biggest.Models == 5 && biggest.RoomFor14B == 3
+            && MemoryTiers.Headlines().Any(h => h.Contains("with all five demo models loaded: room for about 3 more 14B-class models.", StringComparison.Ordinal)),
+            $"{biggest.ProfileId}: {biggest.Models} models, room {biggest.RoomFor14B}");
+        checks.Add("memory", "photo reading and voice notes run on every Surface Laptop Ultra from 48 GB, and so does each of their workflows",
+            MemoryTiers.MediaFromGb("vision") == 48 && MemoryTiers.MediaFromGb("speech") == 48 && MediaWorkflows.All.All(m => MemoryTiers.MediaFromGb(m.Role, m) == 48),
+            $"{MemoryTiers.MediaFromGb("vision")} {MemoryTiers.MediaFromGb("speech")} " + string.Join(",", MediaWorkflows.All.Select(m => MemoryTiers.MediaFromGb(m.Role, m))));
 
         // The talk track's code, gpt-oss and NPU answers say what the computed headlines say.
         var headlines = MemoryTiers.Headlines().ToList();
-        checks.Add("memory", "six computed headlines", headlines.Count == 6, string.Join(" | ", headlines));
+        checks.Add("memory", "seven computed headlines", headlines.Count == 7, string.Join(" | ", headlines));
+        checks.Add("claims", "photo reading and voice notes from 48 GB, with CUDA at 128 GB",
+            headlines.Contains("Photo reading and voice notes run on every Surface Laptop Ultra from 48 GB, next to the code, drafting and workflow models. " +
+                "At 128 GB, Qwen3-VL 8B reads the photos and Whisper large-v3 turbo transcribes the voice notes, both on the RTX GPU with CUDA."),
+            headlines.FirstOrDefault(h => h.StartsWith("Photo reading", StringComparison.Ordinal)) ?? "-");
         checks.Add("claims", "code generation from 32 GB, and why not at 24 GB",
             MemoryTiers.CodeFromGb == 32 && headlines.Any(h => h.Contains(" from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model.", StringComparison.Ordinal)),
             headlines.FirstOrDefault() ?? "");
@@ -540,6 +711,7 @@ internal static class Headless
         // Every model a role can take has a KV shape, so its plan counts the KV cache.
         var catalog = Dk.Catalog.Default;
         var shapeless = RoleCatalog.NpuModels.Concat(RoleCatalog.CodeModels).Concat(RoleCatalog.DraftModels).Concat(RoleCatalog.IndustryModels)
+            .Concat(RoleCatalog.VisionGpuModels).Concat(RoleCatalog.VisionCpuModels)
             .Append(RoleCatalog.IndustrySmallest).Append(RoleCatalog.DraftFallback).Distinct()
             .Where(a => catalog.Models.GetValueOrDefault(a)?.Kv is null).ToList();
         checks.Add("memory", "every model a role can take has a KV shape", shapeless.Count == 0, string.Join(",", shapeless));
@@ -596,6 +768,13 @@ internal static class Headless
         long thinkWindow = thinkers.SelectMany(m => new[] { "gpu", "cpu" }.Select(lane => catalog.KvFor(m, lane)?.Window ?? 0)).DefaultIfEmpty(long.MaxValue).Min();
         int longest = Industries.All.Max(w => Tokens(IndustryRunner.ReasoningLow.Length + w.System.Length + Demos.MaxInputChars) + w.MaxTokens) + Industries.ThinkingAllowance;
         checks.Add("windows", "a model that thinks first has room for the longest workflow and its thinking", longest <= thinkWindow, $"{longest} of {thinkWindow}");
+
+        // Qwen3-VL turns each 32 x 32 pixel block into one token, so a photo scaled to 896 px takes at most 28 x 28 = 784 tokens.
+        int photoTokens = (Images.MaxSide / 32) * (Images.MaxSide / 32);
+        int readNeed = Tokens(MediaRunner.ReadSystem.Length + MediaRunner.ReadPrompt.Length) + photoTokens + MediaRunner.ReadMaxTokens;
+        long readWindow = RoleCatalog.VisionGpuModels.Select(a => catalog.KvFor(catalog.Models[a], "gpu")?.Window ?? 0)
+            .Concat(RoleCatalog.VisionCpuModels.Select(a => catalog.KvFor(catalog.Models[a], "cpu")?.Window ?? 0)).Min();
+        checks.Add("windows", "a photo at full size, the read prompt and a full page of text fit every vision model's window", readNeed <= readWindow, $"{readNeed} of {readWindow}");
 
         // A build shaped like Foundry Local's Phi-4 mini (32 layers, 8 KV heads of 128, a 128K window), in a scratch folder.
         string root = Path.Combine(Path.GetTempPath(), "saleskit-window-check-" + Guid.NewGuid().ToString("N"));
@@ -692,6 +871,28 @@ internal static class Headless
                 Dk.FoundryLocal.ModelWindow.PlanCap(File.ReadAllText(pagedConfig), rule, "gpu") is null
                 && pagedCap?.Restore() == true && File.ReadAllText(pagedConfig) == pagedOriginal);
 
+            // Whisper large-v3 turbo's CUDA build ships search.max_length 20, though its decoder holds 448 tokens.
+            string whisperOriginal = """
+                {
+                  "model": { "context_length": 448, "type": "whisper" },
+                  "search": { "max_length": 20, "num_beams": 1, "past_present_share_buffer": false }
+                }
+                """;
+            string whisper = Build("whisper", whisperOriginal);
+            string whisperConfig = Dk.FoundryLocal.ModelWindow.ConfigPath(whisper) ?? "";
+            var opened = Dk.FoundryLocal.ModelWindow.OpenSpeechWindow(whisper);
+            var expectedWhisper = JsonNode.Parse(whisperOriginal)!;
+            expectedWhisper["search"]!["max_length"] = 448;
+            checks.Add("windows", "a speech build that ships a short max_length gets its whole 448-token window for the load, and nothing else changes",
+                opened is { Window: 448, Plan.BuildWindow: 20 } && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(whisperConfig)), expectedWhisper)
+                && Dk.FoundryLocal.ModelWindow.FromConfig(whisperConfig) == 448,
+                $"{opened?.Window} tokens instead of {opened?.Plan.BuildWindow}");
+            string wholeWhisper = whisperOriginal.Replace("\"max_length\": 20", "\"max_length\": 448");
+            string whole = Build("whisper-whole", wholeWhisper);
+            checks.Add("windows", "putting the speech window back restores the build exactly, and a build with its whole window is left alone",
+                opened?.Restore() == true && File.ReadAllText(whisperConfig) == whisperOriginal
+                && Dk.FoundryLocal.ModelWindow.OpenSpeechWindow(whole) is null && File.ReadAllText(Dk.FoundryLocal.ModelWindow.ConfigPath(whole)!) == wholeWhisper);
+
             Dk.FoundryLocal.ModelWindow.Cap(phi, rule, "gpu");
             var restored = Dk.FoundryLocal.ModelWindow.RestoreAll([root]);
             checks.Add("windows", "a left-over cap is put back at start-up",
@@ -739,10 +940,11 @@ internal static class Headless
         Console.WriteLine(Describe(a));
         if (planAs is not null) Console.WriteLine($"Test mode: models are planned as on the sample device {planAs.Id} and run on this PC (--plan-as).");
         if (options.Lane is not null) Console.WriteLine($"Test mode: every model runs on the {options.Lane.ToUpperInvariant()} (--lane {options.Lane}).");
+        if (options.MediaOnly) Console.WriteLine("Test mode: every model is planned, but only the photo and voice workflows and their models run (--media-only).");
         var report = new JsonObject
         {
             ["mode"] = "live-test", ["assessment"] = a.Describe(), ["packageInfo"] = PackageInfo(real), ["forcedLane"] = options.Lane,
-            ["plannedAs"] = planAs?.Id, ["powerThrottlingOff"] = Native.PowerThrottlingOff,
+            ["plannedAs"] = planAs?.Id, ["mediaOnly"] = options.MediaOnly, ["powerThrottlingOff"] = Native.PowerThrottlingOff,
         };
         var runs = new JsonArray();
         var plans = new JsonArray();
@@ -754,8 +956,9 @@ internal static class Headless
         {
             await engine.InitAsync(options.AllowDownload, cts.Token);
             report["initSeconds"] = Math.Round(clock.Elapsed.TotalSeconds, 1);
+            // Every role is planned together, since each plan holds memory for the others; --media-only then loads only the media models.
             var planned = await engine.PlanRolesAsync(a.Roles, options.AllowDownload, cts.Token);
-            foreach (string role in a.Roles)
+            foreach (string role in a.Roles.Where(r => !options.MediaOnly || r == IndustryRunner.Role || RoleCatalog.MediaRoles.Contains(r)))
             {
                 var plan = planned[role];
                 plans.Add(plan.Describe());
@@ -779,7 +982,7 @@ internal static class Headless
                 if (options.Lane is null)
                     Console.WriteLine(want == got ? $"  placement: {got}, as planned" : $"  NOTE placement: {got}, planned {want} (fell back; see the plan notes)");
             }
-            foreach (var state in a.Ordered)
+            foreach (var state in options.MediaOnly ? [] : a.Ordered)
             {
                 var spec = Demos.Get(state.Id);
                 if (!state.Available)
@@ -811,7 +1014,7 @@ internal static class Headless
                     }
                 }
             }
-            foreach (var w in Industries.All)
+            foreach (var w in options.MediaOnly ? [] : Industries.All)
             {
                 if (engine.Role(IndustryRunner.Role) is null)
                 {
@@ -843,6 +1046,46 @@ internal static class Headless
                     failed++;
                     runs.Add(new JsonObject { ["workflow"] = w.Id, ["ok"] = false, ["error"] = exception.Message });
                     Console.WriteLine($"FAIL {w.Industry} / {w.Title}: {Format.FirstLine(exception.Message)}");
+                }
+            }
+            foreach (var m in MediaWorkflows.All)
+            {
+                var reader = engine.Role(m.Role);
+                string? why = reader is null || engine.Role(IndustryRunner.Role) is null
+                    ? a.Industry is null || a.Expected.GetValueOrDefault(m.Role) is null
+                        ? MemoryTiers.MediaMissing(m.Role, a.Industry, m)
+                        : engine.Problem(m.Role) ?? engine.Problem(IndustryRunner.Role) ?? "The model is not loaded."
+                    : m.Accepts(reader.Inner.Choice.Alias) ? null : m.NeedsReader(reader.Label);
+                if (why is not null)
+                {
+                    runs.Add(new JsonObject { ["media"] = m.Id, ["skipped"] = true, ["reason"] = why });
+                    Console.WriteLine($"SKIP {m.KindLabel} / {m.Title}: {why}");
+                    continue;
+                }
+                try
+                {
+                    var run = await MediaRunner.RunAsync(engine, m, null, null, null, cts.Token);
+                    // Like the industry workflows: when only the draft left a detail out, the seller runs it again, and so does the test.
+                    MediaRun? first = null;
+                    if (!run.Ok && !run.Cancelled && run.Heard.Length > 0 && run.MissedInReading.Length == 0 && run.MissedInDraft.Length > 0)
+                        (first, run) = (run, await MediaRunner.RunAsync(engine, m, null, null, null, cts.Token));
+                    bool leaked = run.Draft?.Text.Contains("<|", StringComparison.Ordinal) == true;
+                    var node = run.Describe();
+                    node["leakedMarkers"] = leaked;
+                    if (first is not null) node["firstTry"] = first.Describe();
+                    runs.Add(node);
+                    bool ok = run.Ok && !leaked;
+                    if (!ok) failed++;
+                    Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {m.KindLabel} / {m.Title}: {run.ReadSummary}" +
+                        (run.Draft?.Result is { } d ? $"; draft {d.Summary}" : "") +
+                        (first is null ? "" : $" (second try; the first draft missed: {string.Join(", ", first.MissedInDraft)})") +
+                        (run.Ok ? "" : " " + run.Note) + (leaked ? " Harmony markers reached the draft." : ""));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failed++;
+                    runs.Add(new JsonObject { ["media"] = m.Id, ["ok"] = false, ["error"] = exception.Message });
+                    Console.WriteLine($"FAIL {m.KindLabel} / {m.Title}: {Format.FirstLine(exception.Message)}");
                 }
             }
         }

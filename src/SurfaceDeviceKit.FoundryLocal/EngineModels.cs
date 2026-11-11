@@ -21,6 +21,11 @@ public sealed class EngineOptions
     /// <summary>Register every execution provider a lane lists instead of only the first one that works. Costs downloads, so off by default.</summary>
     public bool RegisterAllEps { get; init; }
 
+    /// <summary>Speech to warm a speech model up with: a 16-bit PCM WAV of at most 30 seconds, best a part of a sample the app transcribes
+    /// later. Null, or a failure, warms up with a second of silence, on which Whisper writes "..." until its window is full: 1,775
+    /// characters in 15.3 s for Whisper large-v3 turbo on an RTX Spark GPU with a 448-token window.</summary>
+    public Func<byte[]?>? SpeechWarmUp { get; init; }
+
     public Action<string>? Log { get; init; }
 }
 
@@ -45,8 +50,14 @@ public sealed record ResolvedModel
     public bool Cached { get; init; }
     /// <summary>What the model does, as Foundry Local names it: chat-completion, coding, vision-language-chat, automatic-speech-recognition, embeddings.</summary>
     public string Task { get; init; } = "";
-    /// <summary>True for models a chat session can talk to (chat and coding models). Speech and embedding models are driven through their own clients.</summary>
-    public bool IsChat => Task.Length == 0 || Task.Contains("chat", StringComparison.OrdinalIgnoreCase) || Task.Equals("coding", StringComparison.OrdinalIgnoreCase);
+    /// <summary>True for models a chat session can talk to (chat, coding and vision-language models). Speech and embedding models are driven through their own clients.</summary>
+    public bool IsChat => !IsSpeech
+        && (Task.Length == 0 || Task.Contains("chat", StringComparison.OrdinalIgnoreCase) || Task.Equals("coding", StringComparison.OrdinalIgnoreCase));
+    /// <summary>Speech-to-text models (Whisper), driven through an audio session.</summary>
+    public bool IsSpeech => Task.Contains("speech", StringComparison.OrdinalIgnoreCase) || Task.Contains("asr", StringComparison.OrdinalIgnoreCase)
+        || Task.Equals("stt", StringComparison.OrdinalIgnoreCase) || Alias.StartsWith("whisper", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Vision-language models: chat models that also read an image.</summary>
+    public bool IsVision => Task.Contains("vision", StringComparison.OrdinalIgnoreCase);
     /// <summary>Chat-template settings (a JSON object) sent with every request, from the catalog's chatTemplateKwargs.</summary>
     public string? TemplateKwargs { get; init; }
     /// <summary>Context window the runtime reports, when it reports one.</summary>

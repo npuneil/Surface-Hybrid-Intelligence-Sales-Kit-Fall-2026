@@ -18,6 +18,9 @@ internal sealed class LoadedModel(Fl.LoadedModel inner)
     internal bool WasCached => Inner.WasCached;
     internal double LoadSeconds => Inner.LoadSeconds;
     internal double WarmSeconds => Inner.WarmSeconds;
+    /// <summary>The photo reading model's extra warm-up on the sample photos' shapes (zero for other models).</summary>
+    internal double MediaWarmSeconds { get; set; }
+    internal double ReadySeconds => LoadSeconds + WarmSeconds + MediaWarmSeconds;
     internal List<string> Roles { get; } = [];
 
     internal string Short => $"{Label} on {OnChip(Device, Ep)}";
@@ -41,6 +44,7 @@ internal sealed class LoadedModel(Fl.LoadedModel inner)
     {
         ["id"] = Id, ["label"] = Label, ["params"] = Params, ["lane"] = Lane, ["device"] = Device, ["ep"] = Ep, ["sizeGb"] = Math.Round(SizeGb, 2),
         ["cachedBeforeStart"] = WasCached, ["loadSeconds"] = Math.Round(LoadSeconds, 2), ["warmSeconds"] = Math.Round(WarmSeconds, 2),
+        ["mediaWarmSeconds"] = Math.Round(MediaWarmSeconds, 2),
         ["roles"] = new JsonArray(Roles.Select(r => (JsonNode)r).ToArray()),
     };
 }
@@ -105,6 +109,7 @@ internal sealed class KitEngine : IAsyncDisposable
             SharedAppData = SharedAppData,
             LogsDirectory = AppPaths.LogsDirectory,
             Log = AppPaths.Log,
+            SpeechWarmUp = MediaRunner.WarmUpSpeech,
         });
         Foundry.StatusChanged += (_, _) => RaiseChanged();
     }
@@ -193,7 +198,8 @@ internal sealed class KitEngine : IAsyncDisposable
     /// <summary>
     /// Picks the model for each role, together: models already loaded and other roles' plans hold their memory first, then the NPU demo,
     /// code and drafting each take the first rung of their ladder that this PC's catalog has, that fits next to the others and (with
-    /// downloads off) is already on the PC. A role that already has a model keeps it.
+    /// downloads off) is already on the PC. Photo reading and voice notes go last, in the order that runs more of their workflows
+    /// (see <see cref="RoleCatalog.MediaOrders"/>). A role that already has a model keeps it.
     /// </summary>
     internal async Task<IReadOnlyDictionary<string, RolePlan>> PlanRolesAsync(IEnumerable<string> roles, bool allowDownload, CancellationToken ct)
     {
@@ -209,56 +215,75 @@ internal sealed class KitEngine : IAsyncDisposable
                     ledger.Hold(MemoryLedger.Key(m.Alias, m.Lane), lane, m.RequiredGb);
 
         var result = new Dictionary<string, RolePlan>(StringComparer.OrdinalIgnoreCase);
-        foreach (string role in RoleCatalog.PlanOrder.Where(wanted.Contains))
+        foreach (string role in RoleCatalog.PlanOrder.Where(wanted.Contains)) Record(result[role] = await PlanRoleAsync(role, ledger));
+
+        // Photo reading and voice notes in both orders (RoleCatalog.MediaOrders); the first unless the other runs more media workflows.
+        string[] media = [.. RoleCatalog.MediaRoles.Where(wanted.Contains)];
+        Dictionary<string, RolePlan>? best = null;
+        foreach (string[] order in RoleCatalog.MediaOrders(media))
         {
-            RolePlan plan;
-            if (Role(role) is { } ready) plan = new RolePlan(role, ready.Inner.Choice, "");
-            else
-            {
-                var notes = new List<string>();
-                plan = new RolePlan(role, null, "");
-                foreach (var (alias, laneId) in RoleCatalog.Ladder(role, profile, ForcedLane))
-                {
-                    var lane = profile.Lane(laneId)!;
-                    var (model, why) = await Foundry.ResolveModelAsync(alias, laneId, ct);
-                    if (model is null)
-                    {
-                        notes.Add(why);
-                        continue;
-                    }
-                    string key = MemoryLedger.Key(alias, laneId);
-                    if (!ledger.Fits(key, lane, model.RequiredGb))
-                    {
-                        notes.Add($"{model.Title} would not fit on the {model.LaneLabel} next to the other demo models.");
-                        continue;
-                    }
-                    if (!model.Cached && !allowDownload && !loaded.Any(l => l.Id == model.VariantId))
-                    {
-                        notes.Add($"{model.Title} for the {model.LaneLabel} is not downloaded yet.");
-                        continue;
-                    }
-                    ledger.Hold(key, lane, model.RequiredGb);
-                    plan = new RolePlan(role, model, "");
-                    break;
-                }
-                if (!plan.Ok)
-                {
-                    string problem = notes.Count > 0 ? string.Join(" ", notes.Where(n => n.Length > 0).Distinct().Take(3))
-                        : RoleCatalog.Ladder(role, profile, ForcedLane).Any() ? "No model is configured for this demo."
-                        : $"This PC has no lane for {RoleCatalog.PurposeMidSentence(role)}.";
-                    plan = plan with { Problem = problem };
-                }
-            }
-            result[role] = plan;
-            lock (_sync)
-            {
-                _plans[role] = plan;
-                if (plan.Ok) _problems.Remove(role);
-                else _problems[role] = plan.Problem;
-            }
+            var trial = ledger.Clone();
+            var plans = new Dictionary<string, RolePlan>(StringComparer.OrdinalIgnoreCase);
+            foreach (string role in order) plans[role] = await PlanRoleAsync(role, trial);
+            if (best is null || Opened(plans) > Opened(best)) best = plans;
         }
+        foreach (string role in media) Record(result[role] = best![role]);
         RaiseChanged();
         return result;
+
+        async Task<RolePlan> PlanRoleAsync(string role, MemoryLedger held)
+        {
+            if (Role(role) is { } ready) return new RolePlan(role, ready.Inner.Choice, "");
+            if (RoleCatalog.MediaRoles.Contains(role) && !IndustryPlanned(result)) return new RolePlan(role, null, RoleCatalog.MediaNeedsIndustry);
+            var notes = new List<string>();
+            foreach (var (alias, laneId) in RoleCatalog.Ladder(role, profile, ForcedLane))
+            {
+                var lane = profile.Lane(laneId)!;
+                var (model, why) = await Foundry.ResolveModelAsync(alias, laneId, ct);
+                if (model is null)
+                {
+                    notes.Add(why);
+                    continue;
+                }
+                string key = MemoryLedger.Key(alias, laneId);
+                if (!held.Fits(key, lane, model.RequiredGb))
+                {
+                    notes.Add($"{model.Title} would not fit on the {model.LaneLabel} next to the other demo models.");
+                    continue;
+                }
+                if (!model.Cached && !allowDownload && !loaded.Any(l => l.Id == model.VariantId))
+                {
+                    notes.Add($"{model.Title} for the {model.LaneLabel} is not downloaded yet.");
+                    continue;
+                }
+                held.Hold(key, lane, model.RequiredGb);
+                return new RolePlan(role, model, "");
+            }
+            string problem = notes.Count > 0 ? string.Join(" ", notes.Where(n => n.Length > 0).Distinct().Take(3))
+                : RoleCatalog.Ladder(role, profile, ForcedLane).Any() ? "No model is configured for this demo."
+                : $"This PC has no lane for {RoleCatalog.PurposeMidSentence(role)}.";
+            return new RolePlan(role, null, problem);
+        }
+
+        void Record(RolePlan plan)
+        {
+            lock (_sync)
+            {
+                _plans[plan.Role] = plan;
+                if (plan.Ok) _problems.Remove(plan.Role);
+                else _problems[plan.Role] = plan.Problem;
+            }
+        }
+
+        static int Opened(Dictionary<string, RolePlan> plans) => MediaWorkflows.Opened(r => plans.GetValueOrDefault(r)?.Model?.Alias);
+    }
+
+    /// <summary>The industry workflows have a model: planned in this round, loaded, or planned earlier.</summary>
+    private bool IndustryPlanned(IReadOnlyDictionary<string, RolePlan> round)
+    {
+        if (round.TryGetValue("industry", out var now)) return now.Ok;
+        if (Role("industry") is not null) return true;
+        lock (_sync) return _plans.TryGetValue("industry", out var earlier) && earlier.Ok;
     }
 
     /// <summary>Downloads (only when allowed), loads and warms the planned model; roles that plan the same model share it.</summary>
@@ -274,18 +299,34 @@ internal sealed class KitEngine : IAsyncDisposable
         {
             var inner = await Foundry.LoadAsync(plan.Model, allowDownload, progress, ct);
             LoadedModel model;
+            bool created = false;
             lock (_sync)
             {
                 if (!_byId.TryGetValue(inner.Id, out model!) || !ReferenceEquals(model.Inner, inner))
                 {
                     model = new LoadedModel(inner);
-                    _byId[inner.Id] = model;
+                    created = true;
                 }
+            }
+            if (created && inner.Choice.IsVision)
+            {
+                progress?.Invoke($"Warming up {plan.Label} on the sample photos...");
+                if (await WarmPhotosAsync(model, ct) is { } failure)
+                {
+                    await Foundry.UnloadAsync(inner, CancellationToken.None);
+                    SetProblem(plan.Role, $"{plan.Label} loaded on the {LoadedModel.DeviceWord(plan.Device)} but could not read a photo: {failure}");
+                    return null;
+                }
+            }
+            lock (_sync)
+            {
+                _byId[inner.Id] = model;
                 if (!model.Roles.Contains(plan.Role)) model.Roles.Add(plan.Role);
                 _byRole[plan.Role] = model;
                 _problems.Remove(plan.Role);
             }
-            AppPaths.Log($"{plan.Role}: {model.Short}, load {model.LoadSeconds:0.0} s, warm {model.WarmSeconds:0.0} s");
+            AppPaths.Log($"{plan.Role}: {model.Short}, load {model.LoadSeconds:0.0} s, warm {model.WarmSeconds:0.0} s" +
+                (model.MediaWarmSeconds > 0 ? $", photo warm-up {model.MediaWarmSeconds:0.0} s" : ""));
             RaiseChanged();
             return model;
         }
@@ -304,6 +345,32 @@ internal sealed class KitEngine : IAsyncDisposable
             SetProblem(plan.Role, $"{plan.Label} could not start on the {LoadedModel.DeviceWord(plan.Device)}: {Format.FirstLine(exception.Message)}");
         }
         return null;
+    }
+
+    /// <summary>
+    /// cuDNN tunes its kernels the first time it sees an image shape, so each sample photo shape gets one throw-away pass while the
+    /// model loads rather than in front of a customer. Returns why a photo could not be read, or null.
+    /// </summary>
+    private async Task<string?> WarmPhotosAsync(LoadedModel model, CancellationToken ct)
+    {
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var images = new List<PreparedImage>();
+            foreach (var media in MediaWorkflows.Of(MediaKind.Photo).Where(m => File.Exists(m.AssetPath)))
+                images.Add(await Images.PrepareAsync(media.AssetPath));
+            if (images.Count == 0) images.Add(await Images.PrepareAsync(Images.SolidPng(64, 64), "blank"));
+            foreach (var image in images.DistinctBy(i => (i.Width, i.Height)))
+                await Chat.RunWithImageAsync(this, model, "", "Reply with OK.", image.Png, new GenOptions { MaxTokens = 1, AllowEmpty = true, Temperature = 0 }, null, ct);
+            return null;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            AppPaths.LogError($"Photo warm-up on {model.Id}", exception);
+            return Format.FirstLine(exception.Message);
+        }
+        finally { model.MediaWarmSeconds = clock.Elapsed.TotalSeconds; }
     }
 
     /// <summary>

@@ -45,7 +45,7 @@ public sealed partial class FoundryEngine
                 catch (WarmUpException failure) when (choice.Lane == "gpu")
                 {
                     // A GPU build that loads but fails its first answer gets one clean reload before the plan falls back:
-                    // Qwen3.8 27B on CUDA failed one warm-up in five loads on a Surface Laptop Ultra (CUDA graph capture,
+                    // Qwen3.8 27B on CUDA failed one warm-up in nine loads on a Surface Laptop Ultra (CUDA graph capture,
                     // "capturing stream has unjoined work"), and later loads warmed up normally. Its reload took 16 s, not 115 s.
                     Log($"Warm-up of {choice.VariantId} failed ({EngineFormat.FirstLine(failure.InnerException!.Message)}); unloading it and loading it once more.");
                     await UnloadAfterFailureAsync(model);
@@ -71,8 +71,9 @@ public sealed partial class FoundryEngine
         finally { _modelGate.Release(); }
     }
 
-    /// <summary>Caps the context window, loads the model and warms a chat model up with a four-token answer.
-    /// A failed warm-up throws <see cref="WarmUpException"/>, so the caller can tell a model that loaded but would not answer from one that did not load.</summary>
+    /// <summary>Caps the context window, loads the model and warms it up: a chat model with a four-token answer, a speech model with the
+    /// app's speech sample (<see cref="EngineOptions.SpeechWarmUp"/>) or a second of silence. A failed warm-up throws
+    /// <see cref="WarmUpException"/>, so the caller can tell a model that loaded but would not answer from one that did not load.</summary>
     private async Task<LoadedModel> StartAsync(ResolvedModel choice, bool cached, Action<string>? progress, CancellationToken ct)
     {
         var model = choice.Variant;
@@ -83,6 +84,7 @@ public sealed partial class FoundryEngine
             if (!await model.IsLoadedAsync(ct))
             {
                 if (choice.IsChat) cap = await CapWindowAsync(choice, ct);
+                else if (choice.IsSpeech) cap = await OpenSpeechWindowAsync(choice, ct);
                 await model.LoadAsync(ct);
             }
             var loaded = new LoadedModel { Model = model, Choice = choice, WasCached = cached, LoadSeconds = clock.Elapsed.TotalSeconds };
@@ -97,9 +99,56 @@ public sealed partial class FoundryEngine
                 catch (Exception exception) when (exception is not OperationCanceledException) { throw new WarmUpException(exception); }
                 loaded.WarmSeconds = clock.Elapsed.TotalSeconds;
             }
+            else if (choice.IsSpeech)
+            {
+                progress?.Invoke($"Warming up {choice.Title}...");
+                clock.Restart();
+                string wav = Path.Combine(Path.GetTempPath(), $"devicekit-warm-{Environment.ProcessId}-{Guid.NewGuid():N}.wav");
+                try
+                {
+                    byte[]? speech = null;
+                    try { speech = _options.SpeechWarmUp?.Invoke(); }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        Log($"The speech sample for the warm-up could not be read, so it uses silence: {exception.Message}");
+                    }
+                    File.WriteAllBytes(wav, speech ?? SilentWav(16000, 1.0));
+                    string heard = await TranscribeCoreAsync(loaded, wav, "en", ct);
+                    Log($"Warm-up of {choice.VariantId}: {(speech is null ? "a second of silence" : "a speech sample")}, heard {heard.Length} characters " +
+                        $"in {clock.Elapsed.TotalSeconds:0.00} s" + (heard.Length > 0 ? $": \"{EngineFormat.FirstLine(heard[..Math.Min(heard.Length, 80)])}\"" : ""));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException) { throw new WarmUpException(exception); }
+                finally
+                {
+                    try { File.Delete(wav); }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+                }
+                loaded.WarmSeconds = clock.Elapsed.TotalSeconds;
+            }
             return loaded;
         }
         finally { if (cap is not null) PutBackWindow(choice, cap); }
+    }
+
+    /// <summary>A WAV file of silence (16-bit mono PCM), for warming a speech model up.</summary>
+    internal static byte[] SilentWav(int rate, double seconds)
+    {
+        int samples = (int)(rate * seconds);
+        var bytes = new byte[44 + samples * 2];
+        var span = bytes.AsSpan();
+        "RIFF"u8.CopyTo(span);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span[4..], 36 + samples * 2);
+        "WAVEfmt "u8.CopyTo(span[8..]);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span[16..], 16);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(span[20..], 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(span[22..], 1);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span[24..], rate);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span[28..], rate * 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(span[32..], 2);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(span[34..], 16);
+        "data"u8.CopyTo(span[36..]);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(span[40..], samples * 2);
+        return bytes;
     }
 
     private async Task UnloadAfterFailureAsync(IModel model)
@@ -135,6 +184,28 @@ public sealed partial class FoundryEngine
         catch (Exception exception)
         {
             Log($"Context window for {choice.VariantId} left as the build ships it: {exception.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Lets a speech build on the GPU or CPU write a whole part (see <see cref="ModelWindow.OpenSpeechWindow"/>). Never stops a
+    /// load: a build it cannot read or write loads as it shipped.</summary>
+    private async Task<WindowCap?> OpenSpeechWindowAsync(ResolvedModel choice, CancellationToken ct)
+    {
+        if (choice.Device.Equals("npu", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            string folder = await choice.Variant.GetPathAsync(ct);
+            if (string.IsNullOrWhiteSpace(folder)) return null;
+            var opened = ModelWindow.OpenSpeechWindow(folder);
+            if (opened is not null)
+                Log($"Transcript length for {choice.VariantId}: up to {opened.Plan.Window:N0} tokens a part for this load instead of the build's {opened.Plan.BuildWindow:N0}.");
+            return opened;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            Log($"Transcript length for {choice.VariantId} left as the build ships it: {exception.Message}");
             return null;
         }
     }

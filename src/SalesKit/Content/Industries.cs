@@ -119,12 +119,12 @@ internal static partial class Industries
                 "- Maintenance swapped in spare die 14B; the first 50 parts after restart passed.\n" +
                 "- Needed: a customer notification decision by 08:00, a sort of the held parts, and a root-cause review with tooling."),
             Prompt("You write quality incident reports for Fabrikam's plants from shift notes.",
-                "Keep times, part numbers, lot numbers and counts exactly as written. Give the likely cause only as something to verify.",
+                "Keep times, part, lot and die numbers, and counts exactly as written. Give the likely cause only as something to verify.",
                 "Problem: (one sentence: what, where, when)\n" +
                 "Scope:\n- (parts, lots and customers affected)\n" +
                 "Containment done:\n- (one line each, with times)\n" +
                 "Open actions:\n- (owner or TBD - action - due time or TBD)\n" +
-                "Cause to verify: (one sentence)"),
+                "Cause to verify: (one sentence, naming the die or machine involved)"),
             450, ["Problem", "Scope", "Containment", "Open actions", "Cause to verify"], ["FB-2207", "L-5531", "Die 14"],
             ["Process details, part numbers and customer names stay on the plant's devices.", "Works on the plant floor, including networks with no internet access."],
             "A manufacturer's developers can build and test the report on Surface Laptop Ultra, then run a small model for it on engineers' Copilot+ PCs."),

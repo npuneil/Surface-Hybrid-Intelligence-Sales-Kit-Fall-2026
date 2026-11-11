@@ -2,7 +2,7 @@
 
 **Hybrid Intelligence** in one app for Surface sellers. It is a WinUI 3 app that runs on any Surface on Windows 11, shipped as one package per silicon family: Snapdragon, Intel and NVIDIA. When it opens, it reads the device and its silicon, opens the live demos that device can run, and greys out the rest with the Surface that runs them. It picks the local model for each demo and the chip it runs on (NPU, GPU or CPU) so that the models fit in the device's memory together, and it measures every demo on the device in front of the customer. On a Copilot+ PC the demos run on the NPU; on Surface Laptop Ultra they run on the NVIDIA RTX GPU.
 
-The content is 100 to 200 level: three tiers, four demos, eight industry workflows, what each Surface Laptop Ultra memory size runs next to the Intel and Snapdragon Surface Laptops, and the Fall 2026 talk track. Everything shown is measured live on the device, worked out from the kit's model catalog, or cited from a public source in the app (Talk track > Sources).
+The content is 100 to 200 level: three tiers, four demos, eight industry workflows, four of them also from a photo or a voice note, what each Surface Laptop Ultra memory size runs next to the Intel and Snapdragon Surface Laptops, and the Fall 2026 talk track. Everything shown is measured live on the device, worked out from the kit's model catalog, or cited from a public source in the app (Talk track > Sources).
 
 ## Presenter quick start
 
@@ -24,8 +24,8 @@ The two Arm64 packages hold the same app, and so do the two x64 packages. The fa
 | --- | --- |
 | Your Surface | What the kit read from this PC, where local AI runs on it (NPU, GPU, CPU), its class, the three tiers (ready, partly or greyed with the reason) and the local models. |
 | Live demos | The four demos. Each one has a "Say this" line, sample input and live metrics: the model, the chip, time to the first words and tokens per second. |
-| Industries | Eight everyday jobs, one per industry, each with the people it's for, a "Say this" line and a fictional sample. Each one drafts live on this Surface, with the same metrics as the demos. |
-| Memory tiers | What each Surface Laptop Ultra memory size (24 to 128 GB) runs with the NVIDIA app's default split and its maximum, the Snapdragon X2 and Intel Core Ultra Surface Laptops next to it, how to change the split, and lines to say. |
+| Industries | Eight everyday jobs, one per industry, each with the people it's for, a "Say this" line and a fictional sample. Each one drafts live on this Surface, with the same metrics as the demos. Under **Photo and voice**, four of them start from a photo of handwritten notes or a voice note instead, read on the Surface by a vision or speech model. |
+| Memory tiers | What each Surface Laptop Ultra memory size (24 to 128 GB) runs with the NVIDIA app's default split and its maximum, photo and voice models included, the Snapdragon X2 and Intel Core Ultra Surface Laptops next to it, how to change the split, and lines to say. |
 | Talk track | The 60-second story, which demos to show on this device, answers to common questions, words to avoid, and sources. |
 
 ## The three tiers
@@ -59,6 +59,31 @@ The workflows have their own model, planned after the others (see [Which model r
 
 How each workflow model did in live tests, and which drafts to read before pointing at them, is in [Tested](#tested) and in `docs\SELLER-GUIDE.md` ("Which model writes the draft").
 
+### Photo and voice
+
+Under **Photo and voice** on the **Industries** page, four of the workflows start from a photo or a recording instead of typed notes. A vision or speech model reads the sample on the Surface, then the workflow writes its draft from what was read. Neither the sample nor the draft leaves the PC.
+
+| Sample | Title | What the model reads | Key details the reading and the draft must keep |
+| --- | --- | --- | --- |
+| Photo, retail | Clipboard photo to action list | A store-walk clipboard note (`Assets\media\store-214-clipboard.png`) | pallet, 88213, INC-4471, cooler |
+| Photo, manufacturing | Shift log photo to incident report | A night-shift log (`Assets\media\line-2-shift-log.png`) | FB-2207, L-5531, Die 14 |
+| Voice, healthcare | Dictation to after-visit summary | A clinician's dictated visit note, 54.8 s (`Assets\media\lopez-dictation.wav`) | lisinopril, metformin, potassium; the transcript also keeps Lopez |
+| Voice, energy and utilities | Voice note to inspection report | A technician's notes at a substation, 50.5 s (`Assets\media\eastgate-voice-note.wav`) | T2, D-3, Thursday |
+
+Every sample is fictional and made for the kit by `tools\Render-MediaAssets.ps1`: the photos are drawn in handwriting fonts, and the voice notes are read by Windows text-to-speech voices. Next to each sample, a `.txt` file holds its exact words. The kit compares what the model read with it word by word and shows the share of words that match, so the score is measured on the PC; the reference holds what the sample says, and isn't changed to suit a model.
+
+- **Photos:** the kit sends the photo as a PNG at most 896 pixels on its longest side and asks the model to write out every line as written, at temperature 0 and up to 700 tokens. A full-size photo, the prompt and a full page of text take 1,733 tokens, inside the 4,096 the smallest vision window holds.
+- **Voice notes:** the kit converts the recording to 16 kHz mono, splits it at quiet gaps into parts of at most 28 seconds (Whisper hears 30 seconds at a time), and transcribes each part. The line under the transcript gives the length of the audio, the time it took and how many times faster than real time that is.
+- **Checks:** with the built-in samples, the reading must keep the key details, and so must the draft. A hyphen or space inside an ID is optional (T-2, T 2 and T2 are one ID), but an extra digit isn't (INC-44712 isn't INC-4471). When the reading misses one, the card says "The photo reading missed: ..." or "The transcript missed: ..."; when only the draft does, "The draft missed: ... Run it again."
+
+Photo reading and voice notes hand their text to the industry workflows, so the kit loads them only where the workflows run, and plans them after every other role. Foundry Local builds these models for NVIDIA GPUs (CUDA) and for the CPU. On an NVIDIA GPU with room, they run with CUDA: Qwen3-VL 8B or 4B, and Whisper large-v3 turbo. Otherwise they run on the CPU: Qwen3-VL 4B, and Whisper large-v3 turbo, small or base.
+
+- **Qwen3-VL 2B is left out.** In the kit's tests on the CPU, it skipped the clipboard's walk-in cooler line and wrote one line of the shift log over and over until it ran out of tokens. Qwen3-VL 4B on the CPU and 8B with CUDA read both photos.
+- **The dictation needs turbo.** In the kit's tests, Whisper small wrote the dictation's "lisinopril" and "metformin" wrong, and turbo spelled both right, on the GPU and on the CPU. So turbo comes first on the CPU too, and where the kit plans Whisper small, the dictation's card is greyed, says why, and names the Surface Laptop Ultra that runs it. The energy voice note still runs with Whisper small.
+- **The kit plans the two models in the order that opens more.** The model planned second gets the memory the first leaves, so the kit plans photo reading first, then the other way round, and keeps voice notes first only when that runs more of the four workflows.
+
+Where neither fits, the section says why and names the Surface Laptop Ultra that runs them. [Memory tiers](#memory-tiers) and [Which model runs where](#which-model-runs-where) list the plans.
+
 ## Memory tiers
 
 Surface Laptop Ultra shares one pool of memory between Windows and its RTX GPU, and the NVIDIA app sets the split (System > Advanced > Dedicated GPU Memory, then restart). The **Memory tiers** page shows each memory size with the app's default split and its maximum, and the models the kit loads with each. These are worked out from the model catalog the same way the kit plans the Surface it runs on, and the card for the Surface in front of you is marked **This Surface**.
@@ -73,24 +98,39 @@ Surface Laptop Ultra shares one pool of memory between Windows and its RTX GPU, 
 
 At 32 GB with the NVIDIA app maximum, Windows keeps 16 GB, which leaves the CPU too little for Phi-4 mini, and it doesn't fit on the GPU next to the 14B coder either. So drafting runs Qwen2.5 1.5B on the GPU and the industry workflows are greyed: keep the default split on a 32 GB Ultra.
 
+Photo reading and voice notes load beside the workflow model, after the others, so they take what memory is left:
+
+| Memory | GPU memory | Photo reading | Voice notes |
+| --- | --- | --- | --- |
+| 24 GB | 8 GB (the default and the maximum) | Qwen3-VL 4B, CPU | Whisper small, CPU: the energy voice note runs, and the dictation is greyed |
+| 32 GB | 14.5 GB (default) or 16 GB (maximum) | None: no memory left beside the other models (greyed at the maximum with the workflows) | None |
+| 48 GB | 22.5 GB (default) or 32 GB (maximum) | Qwen3-VL 4B, CPU | Whisper large-v3 turbo, GPU |
+| 64 GB | 30.5 GB (default) | Qwen3-VL 4B, CPU | Whisper large-v3 turbo, CPU |
+| 64 GB | 48 GB (maximum) | Qwen3-VL 4B, CPU | Whisper large-v3 turbo, GPU |
+| 128 GB | 62.5 GB (default) or 96 GB (maximum) | Qwen3-VL 8B, GPU | Whisper large-v3 turbo, GPU |
+
+GPU here means the RTX GPU with CUDA. At 24 GB the GPU holds only Phi-4 mini, which leaves the CPU room for Qwen3-VL 4B and Whisper small, but not for Qwen3-VL 4B and turbo: the photos first open three of the four workflows, and turbo first would open two. At 32 GB the coder leaves too little of the GPU's share and Phi-4 mini too little of the CPU's; at the maximum the workflows are greyed, and photo and voice with them. At 64 GB with the maximum, the three text models leave 4.3 GB of the GPU's share: too little for Qwen3-VL 4B (5.1 GB), so the CPU reads the photos, and room for turbo (1.4 GB).
+
 Lines the page gives a seller, each worked out from these plans:
 
 - "Surface Laptop Ultra runs local code generation on its RTX GPU with Qwen2.5-Coder 14B from 32 GB. At 24 GB, the GPU gets at most 8 GB, too little for a code model."
 - "Qwen3.8 27B takes over code generation next to the industry and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
 - "gpt-oss 20B runs the industry workflows next to the code and drafting models from 64 GB with the NVIDIA app maximum, or at 128 GB by default."
-- "At 128 GB with 96 GB for the GPU, 52.3 GB of GPU memory is still free with all three models loaded: room for about 4 more 14B-class models."
+- "At 128 GB with 96 GB for the GPU, 42.9 GB of GPU memory is still free with all five demo models loaded: room for about 3 more 14B-class models."
+- "Photo reading and voice notes run on every Surface Laptop Ultra from 48 GB, next to the code, drafting and workflow models. At 128 GB, Qwen3-VL 8B reads the photos and Whisper large-v3 turbo transcribes the voice notes, both on the RTX GPU with CUDA."
 
 Qwen3.8 27B is the coding model Microsoft optimized in Foundry Local for NVIDIA GPUs (S25), and its only build runs on CUDA. The kit gives it the code demo only where gpt-oss 20B and Phi-4 mini still fit beside it (41.7 GB with all three), so the industry workflows keep their model. It needs Foundry Local 2.3.1, which only the NVIDIA-arm64 package carries; see [NVIDIA GPU libraries](#nvidia-gpu-libraries-surface-laptop-ultra).
 
 A model needs its file size plus 15% and 0.5 GB to load, plus its KV cache, the memory that holds the conversation. Foundry Local's builds reserve that cache when they load, most of them for their whole context window: up to 128K tokens, which for Phi-4 mini alone is 16 GB on the GPU and 32 GB on the CPU. So the kit gives each model a smaller window for the load: up to 16K tokens, 4K on an NPU, and halved toward 4K while the cache would pass 1 GB. On the GPU that's Phi-4 mini at 8K tokens, Qwen2.5-Coder 14B at 4K, and Qwen3.8 27B and gpt-oss 20B at 16K; on the CPU, Phi-4 mini at 4K. Qwen3.8 27B's build reserves its cache in blocks of 256 tokens, so the kit gives it 64 blocks; only 16 of its 64 layers keep a KV cache, so 16K tokens take 1 GB. By the self-test's estimate, every demo and workflow needs under 3,000 tokens with its input box full, and gpt-oss has room on top to think. The plans count each model's cache at that window.
 
-Both 128 GB splits were measured on a Surface Laptop Ultra. At 96 GB for the GPU, with all three models loaded (Qwen3.8 27B, gpt-oss 20B and Phi-4 mini) and every demo and workflow run, the kit used at most 38.1 GB of GPU memory, inside the 41.7 GB the plan counts. With Qwen2.5-Coder 14B in place of the 27B (version 3.0.0-rc1), the same run used at most 29.9 GB, and 46.9 GB before the kit capped the windows. The 52.3 GB the page calls free is the plan's figure: the kit leaves 2 GB of the GPU's memory alone, and plans models into the other 94 GB. The splits for 24 to 64 GB follow a third-party table of the NVIDIA app (S17) and weren't measured on a Surface. Their plans also ran on the 128 GB Ultra in test mode (`--live-test --plan-as`): every demo and workflow each plan opens passed, with each model where the plan puts it (see [Tested](#tested)). That checks the plans and the models, not a smaller GPU's memory. Here, with GPU memory to spare, the 24 GB plan's Phi-4 mini used up to 8.5 GB, more than the 5.6 GB the kit counts and the 8 GB a 24 GB Ultra's GPU gets, so check that tier on a 24 GB Ultra (`docs\TEST-PLAN.md`). Confirm memory options on the exact SKU.
+Both 128 GB splits were measured on a Surface Laptop Ultra. At 96 GB for the GPU, with all five models loaded (Qwen3.8 27B, gpt-oss 20B, Phi-4 mini, Qwen3-VL 8B and Whisper large-v3 turbo) and every demo, workflow, photo and voice note run, the kit used at most 55.8 GB of GPU memory in three sampled runs, 4.7 GB more than the 51.1 GB the plan counts: about 49 to 52 GB once the models had loaded, and the rest while the demos ran. That still leaves 38.2 GB of the 94 GB, room for three more 14B-class models at 11.4 GB each. With the three text models alone (version 3.0.0-rc2), the same run used at most 38.1 GB, inside the 41.7 GB the plan counts; with Qwen2.5-Coder 14B in place of the 27B (version 3.0.0-rc1), at most 29.9 GB, and 46.9 GB before the kit capped the windows. The 42.9 GB the page calls free is the plan's figure: the kit leaves 2 GB of the GPU's memory alone, and plans models into the other 94 GB. The splits for 24 to 64 GB follow a third-party table of the NVIDIA app (S17) and weren't measured on a Surface. Their plans also ran on the 128 GB Ultra in test mode (`--live-test --plan-as`): every demo and workflow each plan opens passed, with each model where the plan puts it (see [Tested](#tested)). That checks the plans and the models, not a smaller GPU's memory. Here, with GPU memory to spare, the 24 GB plan's Phi-4 mini used up to 8.5 GB, more than the 5.6 GB the kit counts and the 8 GB a 24 GB Ultra's GPU gets, so check that tier on a 24 GB Ultra (`docs\TEST-PLAN.md`). The 48 GB plan, with Whisper large-v3 turbo on the GPU beside Qwen2.5-Coder 14B and Phi-4 mini, used up to 19.4 GB of the 20.5 GB the kit lets models use (20.5 GB with an earlier build), so check 48 GB next. Confirm memory options on the exact SKU.
 
 Below the Ultra cards, the page shows the Surface Laptops with Snapdragon X2 (Plus 16 and 24 GB, Elite 64 GB) and Intel Core Ultra Series 3 (8, 24 and 64 GB):
 
 - **Intel Core Ultra with 16 GB or more:** Phi-4 mini on the NPU runs the NPU demo and everyday drafting, and the industry workflows share it.
 - **Snapdragon X or X2 with 16 GB or more:** Phi-3.5 mini on the NPU runs the NPU demo and everyday drafting, because Foundry Local has no Phi-4 mini build for the Qualcomm NPU. With 24 GB or more, the industry workflows run Phi-4 mini on the GPU. With 16 GB it doesn't fit next to Phi-3.5 mini, and they're greyed.
 - **The 8 GB Intel model** fits only Qwen2.5 0.5B, which is below the 16 GB that Copilot+ PC features need: it drafts, and the industry workflows are greyed.
+- **Photo reading and voice notes** run on the CPU there: Qwen3-VL 4B and Whisper large-v3 turbo with Snapdragon X2 Elite 64 GB and Intel Core Ultra Series 3 64 GB, and Qwen3-VL 4B alone with Series 3 24 GB. With Snapdragon X2 Plus 24 GB, Phi-3.5 mini and Phi-4 mini leave too little memory for either.
 
 ## How the kit reads the device
 
@@ -116,7 +156,7 @@ On Surface Laptop Ultra the NPU demo stays greyed, because local models run on t
 
 ## Which model runs where
 
-The kit plans its four model roles together from the device kit's catalog, so that the models a PC loads at once fit in its memory. A model that two roles share is loaded once.
+The kit plans its six model roles together from the device kit's catalog, so that the models a PC loads at once fit in its memory. A model that two roles share is loaded once.
 
 | Role | Models, best first | Where |
 | --- | --- | --- |
@@ -124,8 +164,10 @@ The kit plans its four model roles together from the device kit's catalog, so th
 | Code generation | Qwen3.8 27B, where gpt-oss 20B and Phi-4 mini still fit beside it; Qwen2.5-Coder 14B, Qwen2.5-Coder 7B | An NVIDIA GPU only; Qwen3.8 27B only with Foundry Local 2.3.1 (the NVIDIA-arm64 package) |
 | Everyday drafting: the meeting recap, and local answers in Local or cloud? | Phi-4 mini, Phi-3.5 mini, Qwen2.5 1.5B; Qwen2.5 0.5B as the last resort | The PC's chips, in the order above |
 | Industry workflows | gpt-oss 20B, Qwen2.5 14B, Qwen2.5 7B; otherwise Phi-4 mini, shared with drafting where drafting runs it | An NVIDIA GPU, next to the code and drafting models; Phi-4 mini on the PC's chips |
+| Photo reading | Qwen3-VL 8B, 4B with CUDA; Qwen3-VL 4B on the CPU | An NVIDIA GPU, otherwise the CPU; only where the industry workflows run |
+| Voice notes | Whisper large-v3 turbo with CUDA; Whisper large-v3 turbo, Whisper small, Whisper base on the CPU | An NVIDIA GPU, otherwise the CPU; only where the industry workflows run. The dictation runs only with turbo |
 
-The NPU demo is planned first, then code, then drafting, then the industry workflows. Results for the kit's sample devices:
+The NPU demo is planned first, then code, then drafting, then the industry workflows, then photo reading and voice notes, in the order of the two that opens more of their four workflows (photo reading first on a tie). Results for the kit's sample devices:
 
 - **Intel Core Ultra 200V or Series 3 with 16 GB or more:** Phi-4 mini on the NPU, for drafting, the NPU demo and the industry workflows.
 - **Snapdragon X or X2 with 16 GB or more:** Phi-3.5 mini on the NPU, for drafting and the NPU demo; Foundry Local has no Phi-4 mini build for the Qualcomm NPU. With 24 GB or more, the industry workflows run Phi-4 mini on the GPU; with 16 GB they're greyed.
@@ -135,9 +177,21 @@ The NPU demo is planned first, then code, then drafting, then the industry workf
 - **Intel Core without a Copilot+ NPU (12th gen, Meteor Lake), AMD Ryzen and Microsoft SQ3:** Phi-4 mini on the GPU.
 - **Surface Go 3 (8 GB):** Qwen2.5 0.5B on the CPU, for drafting. The industry workflows are greyed.
 
+Photo reading and voice notes, for the same devices (Surface Laptop Ultra is in [Memory tiers](#memory-tiers)):
+
+| Photo reading | Voice notes | Sample devices |
+| --- | --- | --- |
+| Qwen3-VL 4B, CPU | Whisper large-v3 turbo, CPU | Snapdragon X Elite or X2 Elite with 64 GB; Intel Core Ultra 200V with 32 GB; Intel Core Ultra Series 3 with 64 GB; Surface Laptop Studio 2 with 32 or 64 GB |
+| None: no memory left | Whisper large-v3 turbo, CPU | Snapdragon X Elite with 32 GB; a laptop with an 8 GB RTX GPU and 24 GB |
+| Qwen3-VL 4B, CPU | None: no memory left | Intel Core Ultra Series 3 with 24 GB |
+| None: no memory left | Whisper small, CPU: the energy voice note runs, and the dictation is greyed | 16 GB with Phi-4 mini for the workflows: Intel Core Ultra 200V, Meteor Lake and 12th gen, AMD Ryzen, Microsoft SQ3 |
+| None | None | Snapdragon X and X2 with 24 GB or less; Surface Laptop Studio 2 with a 6 GB RTX 4050; every 8 GB Surface |
+
+The photo and voice models on these Surfaces run on the CPU and haven't been tested there yet: on this Surface Laptop Ultra's CPU, Qwen3-VL 4B read each photo in 13.6 to 17.3 s, and turbo transcribed the 54.8 s dictation in 7.7 to 7.8 s. Expect different times on other CPUs.
+
 Where the list doesn't name an industry model, the industry workflows share Phi-4 mini with everyday drafting. They don't use the smaller drafting models: in live tests, even on a second try, Phi-3.5 mini left key details out of 2 of the 8 workflows and Qwen2.5 0.5B out of all 8. So where drafting runs a smaller model, the workflows load Phi-4 mini on its own where it fits (on the CPU of a Surface Laptop Studio 2 with a 6 GB RTX 4050, or the GPU of a Snapdragon Surface with 24 GB or more), and they're greyed where it doesn't (8 GB Surfaces, Snapdragon Surfaces with 16 GB, and a 32 GB Surface Laptop Ultra at the NVIDIA app maximum).
 
-When it runs, the kit checks this plan against Foundry Local's catalog for the PC's chips and the real file sizes. If a model can't start, its role falls back down its list (for example, the same model on another chip), and the kit says so; it tries that model again the next time it opens. A model that loads on the GPU but fails its first answer is loaded once more before its role falls back: in testing, Qwen3.8 27B failed its first answer once in five loads on Surface Laptop Ultra, and a second load in the same run takes about 16 s, against about 2 minutes for the first. `docs\TEST-PLAN.md` lists the plan for every sample device.
+When it runs, the kit checks this plan against Foundry Local's catalog for the PC's chips and the real file sizes. If a model can't start, its role falls back down its list (for example, the same model on another chip), and the kit says so; it tries that model again the next time it opens. A model that loads on the GPU but fails its first answer is loaded once more before its role falls back: in testing, Qwen3.8 27B failed its first answer once in nine loads on Surface Laptop Ultra, and a second load in the same run takes about 16 s, against about 2 minutes for the first. `docs\TEST-PLAN.md` lists the plan for every sample device.
 
 Models come from Foundry Local, which runs inside the app; there is no separate service and no Python. The kit reuses models already on the PC from the Offline PPTX Forge or earlier Surface demo apps, so models aren't downloaded twice. It uses the first of these folders under `%LOCALAPPDATA%` that holds models: `SurfaceSalesKitFall2026`, `ASUAgenticShowcase`, `SurfaceCES2027`, `OfflinePptxForge`.
 
@@ -217,6 +271,30 @@ The kit opts its process out of Windows power throttling (EcoQoS), which Windows
 The device kit in `src\SurfaceDeviceKit` and `src\SurfaceDeviceKit.FoundryLocal` is a copy of the one in the Surface Hybrid Intelligence Studio repository (`devicekit\`). Change both together, so that every demo built on it reads a Surface the same way.
 
 ## Tested
+
+Version 3.0.0-rc3, which adds photo reading and voice notes (Qwen3-VL and Whisper large-v3 turbo) to the industry workflows:
+
+- **Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU), NVIDIA-arm64 package, `Test-ThisPC.cmd`:** READY, 10 of 10 checks, in 595 s with the models already downloaded.
+  - 938 self-test checks, and 238 UI checks with 35 screenshots, with every open demo, all eight industry workflows and all four photo and voice cards run again through the window.
+  - All five models loaded where the plan put them, on the GPU (CUDA): Phi-4 mini in 6.5 s, Qwen3.8 27B in 118.0 s, gpt-oss 20B in 14.9 s, Qwen3-VL 8B in 9.0 s and Whisper large-v3 turbo in 2.1 s. Each loaded with the kit's shorter context window, and each model's `genai_config.json` was put back as soon as it had loaded.
+  - Qwen3.8 27B: 63.7 to 68.5 tokens per second, with first words in 0.17 to 0.23 s. Phi-4 mini: 50.7 to 54.3 tokens per second, with first words in 0.13 to 0.17 s.
+  - gpt-oss 20B: 16 of 16 industry drafts and 8 of 8 photo and voice drafts kept every key detail on the first run, at 66.0 to 69.1 tokens per second, with first words in 0.31 to 9.35 s (it thinks first).
+  - Qwen3-VL 8B read each photo in 7.1 to 8.9 s, every word matching the sample. Whisper large-v3 turbo heard the 54.8 s dictation in 6.8 to 7.0 s and the 50.5 s voice note in 0.9 to 3.7 s, with 96% of words matching and both medicines spelled right.
+  - The NPU demo is greyed on this PC, as planned.
+- **GPU memory, same PC and build, with the kit's own GPU memory sampled:** in three runs with all five models loaded and every demo, workflow, photo and voice card run (`Test-ThisPC.cmd`'s live test and window, and a second window run), the kit used at most 53.9, 54.8 and 55.8 GB: 2.8 to 4.7 GB more than the 51.1 GB its plan counts. Once the models had loaded it held about 49 to 52 GB; the rest came while the demos ran. The most, 55.8 GB, leaves 38.2 GB of the 94 GB the kit plans into, and fits in the 60.5 GB it plans into at the 128 GB default split, which plans the same five models.
+- **Photo and voice on the smaller Ultras' plans, same PC, `--live-test --plan-as`:** with the final plans, every photo and voice card each plan opens passed, with each model where the plan puts it. Qwen3-VL 4B on the CPU read each photo in 13.6 to 17.3 s, with 98 to 100% of words matching, and Whisper large-v3 turbo heard the dictation in 1.4 to 7.2 s on the GPU and 7.7 to 7.8 s on the CPU, with 96% of words matching. Two smaller models fell short in earlier runs: Qwen3-VL 2B missed "cooler" on the clipboard and "Die 14" on the shift log, and Whisper small heard "lisinopril" and "metformin" wrong. So the kit plans Qwen3-VL 4B at the least, and where it plans Whisper small, as on a 24 GB Ultra, it greys the dictation and runs the energy voice note.
+- **GPU memory with Whisper turbo on the GPU, same PC and build, `--live-test --plan-as` with the kit's own GPU memory sampled:** each run passed every demo, workflow, photo and voice card its plan opens, with every model where the plan puts it, and every draft kept every key detail on the first run: Phi-4 mini 12 of 12 (48 GB) and Qwen2.5 14B 12 of 12 (48 GB at the maximum).
+
+  | Plan | Models on the GPU | Kit's GPU count | Most GPU memory used | What the kit lets models use |
+  | --- | --- | --- | --- | --- |
+  | 48 GB, 22.5 GB GPU | Qwen2.5-Coder 14B, Phi-4 mini, Whisper large-v3 turbo | 18.4 GB | 19.4 GB | 20.5 GB |
+  | 48 GB, 32 GB GPU | Qwen2.5-Coder 14B, Phi-4 mini, Qwen2.5 14B, Whisper large-v3 turbo | 29.8 GB | 29.3 GB | 30.0 GB |
+
+  An earlier build of this version used up to 20.5 GB with the 48 GB plan, so check that tier on a 48 GB Ultra (`docs\TEST-PLAN.md`, section 5). The 64 GB plan at the maximum adds turbo (1.4 GB) to the three text models that used at most 39.8 GB with version 3.0.0-rc2, of the 46.0 GB the kit lets models use; its run with turbo was stopped when this PC ran low on battery, so it isn't sampled yet. The 48 GB run at the maximum also ran on battery, at about half the usual speed, so none of its speeds are counted here.
+- **Drafts, same PC, built-in samples, counting those that kept every key detail on the first run:** gpt-oss 20B 32 of 32 industry drafts (`Test-ThisPC.cmd`'s live test and window, a second live test and a second window run), Qwen2.5 14B 8 of 8 and Phi-4 mini on the GPU 8 of 8. From a photo or voice note with every key detail read, 43 of 44: gpt-oss 20B 19 of 20, Qwen2.5 14B 8 of 8 and Phi-4 mini 16 of 16. Once gpt-oss 20B's after-visit summary had every fact but headed two sections "Medicated" and "Plan" instead of Medicines and Your next steps; the kit said what the draft missed, and the second run was right.
+- **All four packages:** built and start-checked on the Ultra. Each package's self-test passes 938 checks, its probe names it, and its window passes 177 to 183 UI checks on a sample device of its family. The x64 packages ran under emulation, which shows they start and draw, not their GPU or NPU paths.
+- **All 32 sample devices:** the self-test checks each one's class, tiers, models and package (938 checks in all), and with `--simulate` the window passes its UI checks on every one (172 to 178 each, with 21 to 23 screenshots). This checks the planning logic and the window, not the hardware.
+- **Not yet on real hardware:** Snapdragon, Intel, AMD and x64 NVIDIA Surfaces, Surface Laptop Ultra with 24 to 64 GB, and any NPU. Follow `docs\TEST-PLAN.md` on each before you rely on it with a customer. Which NPU models are available depends on the Foundry Local catalog for that silicon.
 
 Version 3.0.0-rc2, with Qwen3.8 27B for code generation and Foundry Local 2.3.1 in the NVIDIA-arm64 package:
 

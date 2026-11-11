@@ -34,6 +34,14 @@ internal sealed class MemoryLedger
     internal double Used(string pool) => _holds.Values.Where(h => h.Pool == pool).Sum(h => h.Gb);
 
     internal bool Fits(string key, Dk.LaneInfo lane, double gb) => Holding(key) || Used(RoleCatalog.Pool(lane)) + gb <= lane.BudgetGb + 1e-9;
+
+    /// <summary>A copy to try a plan on without changing this one.</summary>
+    internal MemoryLedger Clone()
+    {
+        var copy = new MemoryLedger();
+        foreach (var (key, hold) in _holds) copy._holds[key] = hold;
+        return copy;
+    }
 }
 
 /// <summary>
@@ -41,12 +49,43 @@ internal sealed class MemoryLedger
 /// and everyday drafting takes the device's preferred lane (the NPU first on Copilot+ PCs). Roles are planned together so the models
 /// a device loads at once fit in its memory: the NPU demo first, then code, then drafting (which reuses a model already placed), then
 /// the industry workflows, which take the biggest general model left room for on an NVIDIA GPU and otherwise Phi-4-mini, shared with
-/// drafting where drafting runs it. Where Phi-4-mini doesn't fit, they are greyed. Each model counts its weights, runtime overhead and
-/// its KV cache at the context window the kit gives it on that lane (see <see cref="Dk.KvRule"/>).
+/// drafting where drafting runs it. Where Phi-4-mini doesn't fit, they are greyed. Photo reading and voice notes come last, and only
+/// where the industry workflows got a model, because they hand what they read and hear to it. They are planned photo reading first,
+/// and voice notes first too; voice notes first wins only where it runs more of the photo and voice workflows (see
+/// <see cref="MediaOrders"/>). Each model counts its weights, runtime overhead and its KV cache at the context window the kit gives it on
+/// that lane (see <see cref="Dk.KvRule"/>).
 /// </summary>
 internal static class RoleCatalog
 {
     internal static readonly string[] PlanOrder = ["npu", "code", "draft", "industry"];
+
+    /// <summary>Photo reading and voice notes: planned after the industry workflows and only where those got a model (see
+    /// <see cref="Expected"/>), so they never push another demo's model down its ladder.</summary>
+    internal static readonly string[] MediaRoles = ["vision", "speech"];
+
+    /// <summary>Every role, in planning order.</summary>
+    internal static readonly string[] AllRoles = [.. PlanOrder, .. MediaRoles];
+
+    /// <summary>Vision-language models that read a photo, on an NVIDIA GPU (CUDA builds, biggest first) and then on the CPU. Foundry
+    /// Local has no NPU, DirectML, OpenVINO or WebGPU builds of them. Qwen3-VL 2B is left out: in the kit's tests on the CPU it
+    /// skipped the store-walk photo's walk-in cooler line and wrote one line of the shift log over and over until it ran out of room,
+    /// and Qwen3-VL 4B on the CPU and 8B with CUDA read both photos.</summary>
+    internal static readonly string[] VisionGpuModels = ["qwen3-vl-8b-instruct", "qwen3-vl-4b-instruct"];
+
+    internal static readonly string[] VisionCpuModels = ["qwen3-vl-4b-instruct"];
+
+    /// <summary>Whisper models that transcribe a voice note, the same way: CUDA builds on an NVIDIA GPU, then CPU builds. Turbo leads the
+    /// CPU builds too: in the kit's tests Whisper small heard the health dictation's "lisinopril" and "metformin" as "Increased in April"
+    /// and "met form in", and turbo got both right on the GPU and on the CPU, so that dictation runs only with turbo (see
+    /// <see cref="MediaWorkflow.Readers"/>). Whisper medium is left out: the kit hasn't tested it, and where turbo doesn't fit on the
+    /// GPU, the plan tries turbo on the CPU next.</summary>
+    internal static readonly string[] SpeechGpuModels = ["whisper-large-v3-turbo"];
+
+    internal static readonly string[] SpeechCpuModels = ["whisper-large-v3-turbo", "whisper-small", "whisper-base"];
+
+    /// <summary>Why photo reading and voice notes are greyed where the industry workflows have no model.</summary>
+    internal const string MediaNeedsIndustry =
+        "Photo reading and voice notes hand what they read and hear to the industry workflows, and no model for those fits on this PC.";
 
     /// <summary>General models for the industry workflows on an NVIDIA GPU, biggest first.</summary>
     internal static readonly string[] IndustryModels = ["gpt-oss-20b", "qwen2.5-14b", "qwen2.5-7b"];
@@ -90,6 +129,8 @@ internal static class RoleCatalog
         "npu" => "NPU demo",
         "code" => "Code generation",
         "industry" => "Industry workflows",
+        "vision" => "Photo reading",
+        "speech" => "Voice notes",
         _ => role,
     };
 
@@ -99,6 +140,14 @@ internal static class RoleCatalog
         string purpose = Purpose(role);
         return purpose.Length > 1 && char.IsUpper(purpose[1]) ? "the " + purpose : char.ToLowerInvariant(purpose[0]) + purpose[1..];
     }
+
+    /// <summary>A model's title in the catalog, such as "Whisper large-v3 turbo".</summary>
+    internal static string TitleOf(string alias) => Dk.Catalog.Default.Models.GetValueOrDefault(alias)?.Title ?? alias;
+
+    /// <summary>The orders to plan photo reading and voice notes in: as listed, then, where both are wanted, the other way round. The
+    /// role planned second gets what memory the first leaves, so voice notes first can trade a bigger vision model for the Whisper
+    /// model the health dictation needs. Planners keep the first order unless the second runs more of the photo and voice workflows.</summary>
+    internal static IEnumerable<string[]> MediaOrders(string[] media) => media.Length < 2 ? [media] : [media, [.. media.Reverse()]];
 
     internal static string Pool(Dk.LaneInfo lane) => lane.Kind is "gpu-discrete" or "gpu-unified" ? "gpu" : "system";
 
@@ -123,12 +172,21 @@ internal static class RoleCatalog
             // Planned after drafting, so where drafting runs Phi-4-mini, the workflows share it.
             "industry" => (from lane in lanes.Where(l => forcedLane is not null || IsCodeLane(l)) from alias in IndustryModels select (alias, lane))
                 .Concat(from lane in lanes select (IndustrySmallest, lane)),
+            // CUDA builds only on an NVIDIA GPU, even on a forced lane (other GPUs and NPUs have no build), and CPU builds on the CPU.
+            "vision" => MediaPairs(lanes, VisionGpuModels, VisionCpuModels),
+            "speech" => MediaPairs(lanes, SpeechGpuModels, SpeechCpuModels),
             _ => [],
         };
+        // A photo or voice model loads only where some sample takes it (see MediaWorkflow.Readers).
         foreach (var (alias, lane) in pairs)
-            if (catalog.Models.TryGetValue(alias, out var spec) && catalog.ModelClasses.Rank(spec.Class) <= catalog.ModelClasses.Rank(lane.ClassCap))
+            if (catalog.Models.TryGetValue(alias, out var spec) && catalog.ModelClasses.Rank(spec.Class) <= catalog.ModelClasses.Rank(lane.ClassCap)
+                && (!MediaRoles.Contains(role) || MediaWorkflows.AnyAccepts(role, alias)))
                 yield return (alias, lane.Id);
     }
+
+    private static IEnumerable<(string Alias, Dk.LaneInfo Lane)> MediaPairs(List<Dk.LaneInfo> lanes, string[] gpu, string[] cpu) =>
+        (from lane in lanes.Where(IsCodeLane) from alias in gpu select (alias, lane))
+        .Concat(from lane in lanes.Where(l => l.Id == "cpu") from alias in cpu select (alias, lane));
 
     /// <summary>The joint plan from the catalog alone (no runtime): what each role should get on this device. The live engine follows the
     /// same ladder and ledger with real file sizes, and can fall further when a build is missing or fails to start.</summary>
@@ -138,27 +196,41 @@ internal static class RoleCatalog
         var wanted = roles.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ledger = new MemoryLedger();
         var result = new Dictionary<string, Placement?>(StringComparer.OrdinalIgnoreCase);
-        foreach (string role in PlanOrder.Where(wanted.Contains))
+        foreach (string role in PlanOrder.Where(wanted.Contains)) result[role] = Place(role, profile, forcedLane, catalog, ledger);
+        string[] media = [.. MediaRoles.Where(wanted.Contains)];
+        bool industry = result.GetValueOrDefault("industry") is not null;
+        Dictionary<string, Placement?>? best = null;
+        foreach (string[] order in MediaOrders(media))
         {
-            Placement? chosen = null;
-            foreach (var (alias, laneId) in Ladder(role, profile, forcedLane, catalog))
-            {
-                var lane = profile.Lane(laneId)!;
-                var spec = catalog.Models[alias];
-                // The live engine finds a missing build in the live catalog; the catalog alone needs the list.
-                if (!spec.HasBuildOn(laneId, lane.Vendor)) continue;
-                if (spec.SizeFor(laneId) is not { } size) continue;
-                double required = Math.Round(catalog.LoadCost(spec, laneId, size.Gb), 2, MidpointRounding.AwayFromZero);
-                string key = MemoryLedger.Key(alias, laneId);
-                if (required > lane.BudgetGb + 1e-9 || !ledger.Fits(key, lane, required)) continue;
-                ledger.Hold(key, lane, required);
-                chosen = new Placement(role, alias, spec.Title, spec.Class, spec.Params, laneId, DeviceOf(laneId, catalog),
-                    EpLabel(lane.Eps.FirstOrDefault()), required, size.Estimated);
-                break;
-            }
-            result[role] = chosen;
+            var trial = ledger.Clone();
+            var plan = new Dictionary<string, Placement?>(StringComparer.OrdinalIgnoreCase);
+            foreach (string role in order) plan[role] = industry ? Place(role, profile, forcedLane, catalog, trial) : null;
+            if (best is null || Opened(plan) > Opened(best)) best = plan;
         }
+        foreach (string role in media) result[role] = best![role];
         return result;
+
+        static int Opened(Dictionary<string, Placement?> plan) => MediaWorkflows.Opened(r => plan.GetValueOrDefault(r)?.Alias);
+    }
+
+    /// <summary>The first rung of the role's ladder that has a build in the catalog and fits next to what the ledger holds.</summary>
+    private static Placement? Place(string role, Dk.DeviceProfile profile, string? forcedLane, Dk.Catalog catalog, MemoryLedger ledger)
+    {
+        foreach (var (alias, laneId) in Ladder(role, profile, forcedLane, catalog))
+        {
+            var lane = profile.Lane(laneId)!;
+            var spec = catalog.Models[alias];
+            // The live engine finds a missing build in the live catalog; the catalog alone needs the list.
+            if (!spec.HasBuildOn(laneId, lane.Vendor)) continue;
+            if (spec.SizeFor(laneId) is not { } size) continue;
+            double required = Math.Round(catalog.LoadCost(spec, laneId, size.Gb), 2, MidpointRounding.AwayFromZero);
+            string key = MemoryLedger.Key(alias, laneId);
+            if (required > lane.BudgetGb + 1e-9 || !ledger.Fits(key, lane, required)) continue;
+            ledger.Hold(key, lane, required);
+            return new Placement(role, alias, spec.Title, spec.Class, spec.Params, laneId, DeviceOf(laneId, catalog),
+                EpLabel(lane.Eps.FirstOrDefault()), required, size.Estimated);
+        }
+        return null;
     }
 
     internal static string DeviceOf(string laneId, Dk.Catalog? catalog = null) =>

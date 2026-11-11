@@ -6,13 +6,17 @@ namespace SalesKit.Content;
 /// number comes from the device kit's sample profile and model catalog, planned the way the kit plans a real PC (see RoleCatalog).</summary>
 internal sealed record TierSplit(
     string ProfileId, bool Maximum, double GpuMemoryGb, double WindowsGb, double GpuBudgetGb,
-    Placement? Code, Placement? Draft, Placement? Industry, Placement? IndustryAlone, double GpuHeldGb, int RoomFor14B)
+    Placement? Code, Placement? Draft, Placement? Industry, Placement? IndustryAlone, Placement? Vision, Placement? Speech,
+    double GpuHeldGb, int RoomFor14B)
 {
     /// <summary>GPU memory the kit's models leave free.</summary>
     internal double GpuLeftGb => Math.Max(0, Math.Round(GpuBudgetGb - GpuHeldGb, 2));
 
     /// <summary>The industry workflows share a model another demo already holds, so nothing extra loads for them.</summary>
     internal bool IndustryShared => Industry is { } i && (i.Key == Draft?.Key || i.Key == Code?.Key);
+
+    /// <summary>Different models the kit loads together on this split.</summary>
+    internal int Models => new[] { Code, Draft, Industry, Vision, Speech }.OfType<Placement>().DistinctBy(p => p.Key).Count();
 }
 
 /// <summary>A Surface Laptop Ultra memory size: the NVIDIA app's default split, and its maximum when that is more.</summary>
@@ -24,8 +28,10 @@ internal sealed record UltraTier(int InstalledGb, TierSplit Default, TierSplit? 
 /// <summary>A Surface with Snapdragon or Intel: its NPU and the model the kit runs there.</summary>
 internal sealed record NpuTier(
     string ProfileId, string Surface, string Chip, int InstalledGb, double ModelBudgetGb, double? NpuTops, bool CopilotPlusClass,
-    Placement? Npu, Placement? Draft, Placement? Industry, Placement? IndustryAlone)
+    Placement? Npu, Placement? Draft, Placement? Industry, Placement? IndustryAlone, Placement? Vision, Placement? Speech)
 {
+    internal string MediaRuns => MemoryTiers.MediaLine(Industry, Vision, Speech);
+
     internal string Runs => Draft is null
         ? "No local model fits; hybrid AI uses the cloud."
         : $"{Draft.Title} on the {Draft.Device} runs {(Npu?.Key == Draft.Key ? "the NPU demo and " : "")}everyday drafting" + (Industry is null
@@ -174,6 +180,42 @@ internal static class MemoryTiers
     internal static string? BaseCodeTitle =>
         CodeFromGb is { } from ? Ultra.First(t => t.InstalledGb == from).Default.Code?.Title : null;
 
+    /// <summary>The model a split plans for photo reading ("vision") or voice notes ("speech").</summary>
+    internal static Placement? MediaOf(TierSplit s, string role) => MediaOf(s.Vision, s.Speech, role);
+
+    internal static Placement? MediaOf(Placement? vision, Placement? speech, string role) =>
+        role == "vision" ? vision : role == "speech" ? speech : null;
+
+    /// <summary>The smallest Surface Laptop Ultra memory size from which every size and split runs photo reading or voice notes (given a
+    /// workflow: runs that workflow, with a model it takes), or null. Walks down from the biggest size, since a small size can run them
+    /// while the next one up can't.</summary>
+    internal static int? MediaFromGb(string role, MediaWorkflow? m = null)
+    {
+        int? from = null;
+        foreach (var t in Ultra.OrderByDescending(t => t.InstalledGb))
+        {
+            if (t.Splits.Any(s => MediaOf(s, role) is not { } p || (m is not null && !m.Accepts(p.Alias)))) break;
+            from = t.InstalledGb;
+        }
+        return from;
+    }
+
+    private static string ShowOn(string role, MediaWorkflow? m) =>
+        MediaFromGb(role, m) is { } gb ? $" Show it on a Surface Laptop Ultra with {gb} GB or more." : "";
+
+    /// <summary>Why photo reading or voice notes (or one of their workflows) don't run on a Surface whose plan leaves them out, and where
+    /// to show them.</summary>
+    internal static string MediaMissing(string role, Placement? industry, MediaWorkflow? m = null) =>
+        (industry is null
+            ? "Photo reading and voice notes hand what they read and hear to the industry workflows, and those don't run on this Surface."
+            : $"{RoleCatalog.Purpose(role)} needs more memory than is left next to the other demo models on this Surface.") + ShowOn(role, m);
+
+    /// <summary>Why a photo or voice workflow doesn't run on a Surface with this plan, and where to show it; null where it runs.</summary>
+    internal static string? MediaLocked(MediaWorkflow m, Placement? industry, Placement? reader) =>
+        industry is null || reader is null ? MediaMissing(m.Role, industry, m)
+        : m.Accepts(reader.Alias) ? null
+        : m.NeedsReader(reader.Title) + ShowOn(m.Role, m);
+
     /// <summary>"Qwen3.8 27B", when some split runs the biggest coder.</summary>
     internal static string? FlagshipCodeTitle =>
         Ultra.SelectMany(t => t.Splits).Select(s => s.Code).FirstOrDefault(c => c?.Alias == RoleCatalog.FlagshipCode)?.Title;
@@ -244,12 +286,12 @@ internal static class MemoryTiers
     internal static TierSplit Split(string profileId, bool maximum) =>
         Split((SimulatedDevices.Find(profileId) ?? throw new InvalidOperationException($"No sample profile '{profileId}'.")).Hardware, profileId, maximum);
 
-    /// <summary>The plan for any PC's split, a real one included: the code, drafting and workflow models together, the workflow model on
-    /// its own, and the GPU memory the models leave free.</summary>
+    /// <summary>The plan for any PC's split, a real one included: the code, drafting, workflow, photo and voice models together, the
+    /// workflow model on its own, and the GPU memory the models leave free.</summary>
     internal static TierSplit Split(HardwareInfo hw, string profileId, bool maximum)
     {
         var p = hw.Profile;
-        var plan = RoleCatalog.Expected(p, RoleCatalog.PlanOrder);
+        var plan = RoleCatalog.Expected(p, RoleCatalog.AllRoles);
         var alone = RoleCatalog.Expected(p, ["industry"]).GetValueOrDefault("industry");
         var gpuLane = p.Lane("gpu");
         double budget = gpuLane is { Available: true } && RoleCatalog.Pool(gpuLane) == "gpu" ? gpuLane.BudgetGb : 0;
@@ -261,7 +303,8 @@ internal static class MemoryTiers
         int more = room > 0 ? (int)Math.Floor((left + 1e-9) / room) : 0;
         double vram = p.Gpus.Where(g => g.Vendor == "nvidia").Select(g => g.VramGb).DefaultIfEmpty(0).Max();
         return new TierSplit(profileId, maximum, vram, hw.VisibleGb, budget,
-            plan.GetValueOrDefault("code"), plan.GetValueOrDefault("draft"), plan.GetValueOrDefault("industry"), alone, Math.Round(held, 2), more);
+            plan.GetValueOrDefault("code"), plan.GetValueOrDefault("draft"), plan.GetValueOrDefault("industry"), alone,
+            plan.GetValueOrDefault("vision"), plan.GetValueOrDefault("speech"), Math.Round(held, 2), more);
     }
 
     private static UltraTier BuildTier((int Gb, string Default, string? Maximum) t)
@@ -281,14 +324,33 @@ internal static class MemoryTiers
     {
         var sample = SimulatedDevices.Find(profileId) ?? throw new InvalidOperationException($"No sample profile '{profileId}'.");
         var hw = sample.Hardware;
-        var plan = RoleCatalog.Expected(hw.Profile, RoleCatalog.PlanOrder);
+        var plan = RoleCatalog.Expected(hw.Profile, RoleCatalog.AllRoles);
         string[] parts = sample.Title.Replace(" (representative)", "", StringComparison.Ordinal).Split(" · ");
         var npuLane = hw.Profile.Lane("npu");
         return new NpuTier(profileId, parts[0], parts.Length > 1 ? parts[1] : hw.ShortCpu, hw.Profile.Memory.Tier,
             npuLane?.BudgetGb ?? 0, hw.Npus.Select(n => n.RatedTops).FirstOrDefault(r => r is not null),
             hw.Profile.PcClass == "copilot-plus",
             plan.GetValueOrDefault("npu"), plan.GetValueOrDefault("draft"), plan.GetValueOrDefault("industry"),
-            RoleCatalog.Expected(hw.Profile, ["industry"]).GetValueOrDefault("industry"));
+            RoleCatalog.Expected(hw.Profile, ["industry"]).GetValueOrDefault("industry"),
+            plan.GetValueOrDefault("vision"), plan.GetValueOrDefault("speech"));
+    }
+
+    private static readonly string[] CountWords = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+    internal static string CountWord(int n) => n >= 0 && n < CountWords.Length ? CountWords[n] : $"{n}";
+
+    /// <summary>Where photo reading and voice notes run on a Surface, given where the industry workflows run (they hand their text to
+    /// them), and which of their workflows need a model this Surface doesn't load.</summary>
+    internal static string MediaLine(Placement? industry, Placement? vision, Placement? speech)
+    {
+        if (industry is null) return "Photo reading and voice notes feed the industry workflows, so they run where those do.";
+        if (vision is null && speech is null) return "Photo reading and voice notes need more memory than is left next to the other models.";
+        string photo = vision is null ? "Photo reading needs more memory than is left" : $"Photo reading runs {vision.Title} on the {vision.Device}";
+        string voice = speech is null ? "voice notes need more memory than is left" : $"voice notes run {speech.Title} on the {speech.Device}";
+        string needs = string.Concat(MediaWorkflows.All
+            .Where(m => MediaOf(vision, speech, m.Role) is { } p && !m.Accepts(p.Alias))
+            .Select(m => $" {m.Title} needs {m.ReaderTitles}."));
+        return $"{photo}; {voice}.{needs}";
     }
 
     /// <summary>Lines a seller can say, each worked out from the tiers above (nothing typed in by hand).</summary>
@@ -328,8 +390,22 @@ internal static class MemoryTiers
         // Headroom on the biggest split.
         var top = tiers[^1].Maximum ?? tiers[^1].Default;
         if (top.RoomFor14B > 0)
-            yield return $"At {tiers[^1].InstalledGb} GB with {Gb(top.GpuMemoryGb)} for the GPU, {Gb(top.GpuLeftGb)} of GPU memory is still free with all three models " +
-                $"loaded: room for about {top.RoomFor14B} more 14B-class models.";
+            yield return $"At {tiers[^1].InstalledGb} GB with {Gb(top.GpuMemoryGb)} for the GPU, {Gb(top.GpuLeftGb)} of GPU memory is still free with all " +
+                $"{CountWord(top.Models)} demo models loaded: room for about {top.RoomFor14B} more 14B-class models.";
+
+        // Photo reading and voice notes: the sizes from which every split runs all of their workflows, and the models the biggest size
+        // gives them.
+        var mediaFrom = MediaWorkflows.All.Select(m => MediaFromGb(m.Role, m)).ToList();
+        if (mediaFrom.All(f => f is not null)
+            && tiers[^1].Splits.Select(s => (s.Vision?.Key, s.Speech?.Key)).Distinct().Count() == 1
+            && tiers[^1].Default is { Vision: { } v, Speech: { } sp })
+        {
+            string chips = v.Lane == "gpu" && sp.Lane == "gpu" && v.Ep == sp.Ep
+                ? $"both on the RTX GPU with {v.Ep}"
+                : $"on {LoadedModel.OnChip(v.Device, v.Ep)} and {LoadedModel.OnChip(sp.Device, sp.Ep)}";
+            yield return $"Photo reading and voice notes run on every Surface Laptop Ultra from {mediaFrom.Max(f => f!.Value)} GB, next to the code, " +
+                $"drafting and workflow models. At {tiers[^1].InstalledGb} GB, {v.Title} reads the photos and {sp.Title} transcribes the voice notes, {chips}.";
+        }
 
         // Intel and Snapdragon: the everyday model on the NPU, and where the industry workflows run.
         foreach (var family in NpuFamilies) yield return family.Headline;
@@ -342,7 +418,7 @@ internal static class MemoryTiers
         yield return ("tiers estimates", Estimates);
         foreach (string h in Headlines()) yield return ("tiers headline", h);
         foreach (var t in Ultra) yield return ($"tiers {t.InstalledGb} GB note", t.Note);
-        foreach (var n in Npu) yield return ($"tiers {n.ProfileId}", n.Runs + " " + n.CopilotLine);
+        foreach (var n in Npu) yield return ($"tiers {n.ProfileId}", n.Runs + " " + n.MediaRuns + " " + n.CopilotLine);
         foreach (var s in HowTo) yield return ($"tiers how-to {s.Title}", s.Title + " " + s.Detail);
     }
 

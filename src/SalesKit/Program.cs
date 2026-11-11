@@ -7,7 +7,7 @@ internal sealed record AppOptions(
     string? Simulate, bool SelfTest, bool LiveTest, bool Probe, bool ListProfiles, string? ReportPath, string? ScreenshotDirectory,
     string? Page, bool RunDemos, bool AllowDownload, bool Windowed, int WindowWidth, int WindowHeight, string? DataDirectory, bool NoAutoLoad)
 {
-    private static readonly string[] Flags = ["--self-test", "--live-test", "--probe", "--list-profiles", "--run-demos", "--allow-download", "--windowed", "--no-auto-load", "--restore-windows"];
+    private static readonly string[] Flags = ["--self-test", "--live-test", "--probe", "--list-profiles", "--run-demos", "--allow-download", "--windowed", "--no-auto-load", "--restore-windows", "--media-only"];
     private static readonly string[] Valued = ["--simulate", "--report", "--screenshot", "--page", "--window-size", "--data-dir", "--lane", "--plan-as"];
 
     internal bool Headless => SelfTest || LiveTest || Probe || ListProfiles || RestoreWindows;
@@ -22,6 +22,9 @@ internal sealed record AppOptions(
 
     /// <summary>Puts back any genai_config.json the kit left with a capped context window, then exits.</summary>
     internal bool RestoreWindows { get; private init; }
+
+    /// <summary>Test mode for --live-test: plans every model as usual, then loads and runs only what the photo and voice workflows need.</summary>
+    internal bool MediaOnly { get; private init; }
 
     internal static AppOptions Parse(string[] args)
     {
@@ -61,13 +64,14 @@ internal sealed record AppOptions(
             problems.Add($"--lane '{lane}' must be npu, gpu or cpu.");
         string? planAs = Value("--plan-as");
         if (planAs is not null && !Flag("--live-test")) problems.Add("--plan-as works only with --live-test.");
+        if (Flag("--media-only") && !Flag("--live-test")) problems.Add("--media-only works only with --live-test.");
         return new AppOptions(
             Value("--simulate"), Flag("--self-test"), Flag("--live-test"), Flag("--probe"), Flag("--list-profiles"), Value("--report"),
             screenshots, page, Flag("--run-demos"), Flag("--allow-download"), sized || screenshots is not null || Flag("--windowed"),
             width, height, Value("--data-dir"), Flag("--no-auto-load"))
         {
             Problems = problems.ToArray(), Lane = lane is "npu" or "gpu" or "cpu" ? lane : null, RestoreWindows = Flag("--restore-windows"),
-            PlanAs = planAs is null || planAs.StartsWith("--", StringComparison.Ordinal) ? null : planAs,
+            PlanAs = planAs is null || planAs.StartsWith("--", StringComparison.Ordinal) ? null : planAs, MediaOnly = Flag("--media-only"),
         };
     }
 }
@@ -93,7 +97,7 @@ internal static class Program
         {
             _ = Native.AttachConsole(-1);
             foreach (string problem in options.Problems) Console.Error.WriteLine(problem);
-            Console.Error.WriteLine("Options: --simulate ID, --list-profiles, --probe, --self-test, --live-test [--allow-download] [--plan-as ID], --report FILE, " +
+            Console.Error.WriteLine("Options: --simulate ID, --list-profiles, --probe, --self-test, --live-test [--allow-download] [--plan-as ID] [--media-only], --report FILE, " +
                 "--screenshot DIR [--run-demos], --page device|demos|industries|tiers|talk, --lane npu|gpu|cpu, --windowed, --window-size WxH, --no-auto-load, --data-dir DIR, " +
                 "--restore-windows");
             return 2;

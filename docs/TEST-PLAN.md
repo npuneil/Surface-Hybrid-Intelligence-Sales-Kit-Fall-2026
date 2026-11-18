@@ -38,6 +38,11 @@ What's new in 3.0.0:
 - **The dictation needs Whisper large-v3 turbo** (rc3): in our tests Whisper small wrote "lisinopril" and "metformin"
   wrong, and turbo got both right, on the GPU and on the CPU. Where the kit plans Whisper small, the dictation's card
   is greyed and says why; the energy voice note still runs.
+- **Leaner GPU memory on Surface Laptop Ultra** (rc5): the NVIDIA-arm64 package loads Phi-4 mini, Qwen2.5 1.5B,
+  Qwen2.5-Coder 14B and Qwen2.5 14B with CUDA's memory pool, and Phi-4 mini reads each prompt 256 tokens at a time.
+  Where the GPU has 8 GB or less for models, as on a 24 GB Ultra, Phi-4 mini gets a 4K context window. On the 128 GB
+  Ultra, the 24 GB plan now uses at most 5.6 GB of GPU memory, inside the 6.0 GB the kit lets models use (8.3 GB with
+  rc4). The plans and the models they pick are unchanged.
 
 The Offline PPTX Forge isn't part of 3.0.0. It is unchanged, and its 2.0.0 packages stay on the
 [v2.0.0-rc1](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit/releases/tag/v2.0.0-rc1) release. We
@@ -61,7 +66,7 @@ Forge's own checks flag. The Intel-x64, NVIDIA-x64 and Snapdragon-arm64 Forge pa
 and window checks (71 of 71) on sample devices here; their NPU and GPU paths still need their own Surfaces.
 
 Downloads: the private release
-[v3.0.0-rc4](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit-Fall-2026/releases/tag/v3.0.0-rc4)
+[v3.0.0-rc5](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit-Fall-2026/releases/tag/v3.0.0-rc5)
 (sign in to GitHub first), or copy the zip over by USB.
 
 ## 1. Pick the package
@@ -111,7 +116,8 @@ On each Surface:
 ## 4. Read the results
 
 The test prints one line per check, and the results zip holds `summary.txt` with the same lines, the JSON reports, logs
-and screenshots. This is the Surface Laptop Ultra run (128 GB, 96 GB for the GPU), with the models already downloaded:
+and screenshots. This is the Surface Laptop Ultra run (128 GB, 96 GB for the GPU) with version 3.0.0-rc4 and the models
+already downloaded; rc5's self-test has 949 checks:
 
 ```text
 PASS  Self-test                    939 of 939 checks
@@ -169,12 +175,13 @@ The automated checks can't judge everything. On each Surface:
   **This Surface**.
 - **GPU memory on a Surface Laptop Ultra with 24 to 64 GB:** open Task Manager > Performance > GPU before you start the
   kit, then run the meeting recap, two industry workflows, and each photo and voice card that's open. Note the most
-  **Dedicated GPU memory** and **Shared GPU memory** it shows, and whether any demo slows down or stops. On the 128 GB
-  Ultra, which had memory to spare, the 24 GB plan's Phi-4 mini used up to 8.3 GB (8.5 GB with earlier builds), and a
-  24 GB Ultra's GPU gets 8 GB, so this matters most at 24 GB. Check 48 GB next, at both splits: Whisper large-v3 turbo
-  runs on the GPU there. The 48 GB plan used up to 20.3 GB of the 20.5 GB the kit lets models use from the 22.5 GB
-  split, and at the NVIDIA app maximum up to 30.6 GB, 0.6 GB more than the 30.0 GB it lets models use from the 32 GB
-  split.
+  **Dedicated GPU memory** and **Shared GPU memory** it shows, and whether any demo slows down or stops. This matters
+  most at 24 GB, where the GPU gets 8 GB: on the 128 GB Ultra, which had memory to spare, the 24 GB plan used up to
+  5.6 GB with version 3.0.0-rc5 (8.3 GB with rc4), of the 6.0 GB the kit lets models use. Check 48 GB next, at both
+  splits: Whisper large-v3 turbo runs on the GPU there. With rc4 the 48 GB plan used up to 20.3 GB of the 20.5 GB the
+  kit lets models use from the 22.5 GB split, and at the NVIDIA app maximum up to 30.6 GB, 0.6 GB more than the
+  30.0 GB it lets models use from the 32 GB split. rc5 loads Phi-4 mini and the Qwen2.5 models leaner, but the 48 GB
+  plans have run only their photo and voice cards with it (section 7).
 - **Offline:** turn on Airplane mode. Run one demo, one industry workflow and one photo or voice workflow: all should
   work with no network. Turn Airplane mode off afterwards.
 
@@ -250,8 +257,35 @@ Whisper small, the dictation is greyed (it needs turbo) and the energy voice not
 
 ## 7. What's verified so far
 
-On a Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU) with the NVIDIA-arm64 package, version
-3.0.0-rc4, on AC power:
+On a Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU) with the NVIDIA-arm64 package, on AC power,
+version 3.0.0-rc5, which loads the smaller Ultras' models leaner on the GPU. Another app held about 60 GB of this PC's
+memory, so only the runs that fit beside it were done again:
+
+- **The 24 and 32 GB plans**, in test mode (`--live-test --plan-as`) with the kit's own GPU memory sampled: each passed
+  every demo, workflow, photo and voice card its plan opens, with every model where the plan put it, and used less of
+  the GPU's memory than with rc4, inside what the kit lets models use.
+
+  | Plan | Passed (greyed) | Kit's GPU count | Most GPU memory used (rc4) | What the kit lets models use |
+  | --- | --- | --- | --- | --- |
+  | 24 GB, 8 GB GPU | 17 (3), in each of two runs | 5.6 GB | 5.6 and 5.4 GB (8.3 GB) | 6.0 GB |
+  | 32 GB, 14.5 GB GPU | 15 (5) | 11.4 GB | 10.1 GB (11.5 GB) | 12.5 GB |
+  | 32 GB, 16 GB GPU | 7 (13) | 13.7 GB | 11.5 GB (13.5 GB) | 14.0 GB |
+
+- **The 48 GB plans' photo and voice cards** (`--media-only`): all four passed at both splits. At the default, Phi-4
+  mini and Whisper large-v3 turbo used at most 8.1 GB of the GPU's memory in two runs, about 1 GB more than the 7.0 GB
+  the plan counts for the two; at the maximum, Qwen2.5 14B and turbo used at most 13.7 GB, about 0.9 GB more than their
+  12.8 GB (14.3 and 14.7 GB with rc4's settings). The full 48, 64 and 128 GB plans and `Test-ThisPC.cmd` each used 26.7
+  GB or more of this PC's memory with rc4, more than the other app left free, so they haven't run with rc5.
+- **Drafts:** industry, Phi-4 mini 16 of 16 on the GPU and 8 of 8 on the CPU; from a photo or voice note, Phi-4 mini
+  14 of 14 and Qwen2.5 14B 4 of 4, each with every key detail on the first run. Phi-4 mini now reads each prompt 256
+  tokens at a time, and gave first words on the GPU in 0.14 to 0.54 s (0.12 to 0.2 s with rc4).
+- **All four packages** built and start-checked here: each self-test passes 949 checks, each probe names its package,
+  and each window passes 177 to 183 UI checks on a sample device of its family (the x64 packages under emulation).
+- **All 32 sample devices** pass the self-test's plan checks and, with `--simulate`, the window's UI checks (172 to 178
+  each, with 21 to 23 screenshots), and the NVIDIA-arm64, Snapdragon-arm64 and Intel-x64 packages give each the same
+  plan as with rc4. This checks the planning logic and the window, not the hardware.
+
+Version 3.0.0-rc4, on the same PC:
 
 - **`Test-ThisPC.cmd`:** READY, 10 of 10 checks, in 617 s with the models already downloaded (the run in section 4).
   All five models loaded on the GPU (CUDA) where the plan put them, each with the kit's shorter context window, and the
@@ -303,10 +337,6 @@ On a Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU) with
   the 32 GB plan's runs (versions 3.0.0-rc2 and rc4), with the kit's 4K context window, first words came after 0.4 to
   2.2 s, then 22.3 to 24.4 tokens per second, on this PC's CPU (first words took 9.0 to 13.3 s before the kit capped
   the window).
-- **All four packages** built and start-checked here: each self-test passes 939 checks, each probe names its package,
-  and each window passes 177 to 183 UI checks on a sample device of its family (the x64 packages under emulation).
-- **All 32 sample devices** pass the self-test's plan checks and, with `--simulate`, the window's UI checks (172 to 178
-  each, with 21 to 23 screenshots). This checks the planning logic and the window, not the hardware.
 
 Not yet checked on real hardware, in priority order:
 
@@ -315,8 +345,8 @@ Not yet checked on real hardware, in priority order:
 2. **Intel Core Ultra 200V or Series 3 NPU** (section 8): Phi-4 mini on the NPU through OpenVINO, for the demos and the
    industry workflows.
 3. **Surface Laptop Ultra with 24, 32, 48 or 64 GB:** the NVIDIA app's splits, and whether the models fit the smaller
-   GPU memory (section 5), most of all at 24 GB, then 48 GB at both splits. The models and where they run are checked
-   above.
+   GPU memory (section 5), most of all at 24 GB, then 48 GB at both splits, whose full plans haven't run with rc5. The
+   models and where they run are checked above.
 4. **NVIDIA on x64** (Surface Laptop Studio 2): CUDA on an x64 PC with a discrete GPU.
 5. **Intel GPU and AMD** (Surface Laptop 6, Surface Pro 9, Surface Laptop 4).
 6. **8 GB Surfaces** (Surface Laptop 13-inch with Intel Core Ultra 5 325 and 8 GB, Surface Go 3): Qwen2.5 0.5B, the
@@ -392,8 +422,8 @@ yet. Note each deck's grade and **Checks left**.
 
 Already checked on the Surface Laptop Ultra for these packages:
 
-- **Plans:** the self-test (939 checks) covers every Snapdragon and Intel sample, and `--probe --simulate` with the
-  rc4 packages gives the lines above.
+- **Plans:** the self-test (949 checks) covers every Snapdragon and Intel sample, and `--probe --simulate` with the
+  rc5 packages gives the lines above, the same as with rc4.
 - **Windows:** the Snapdragon-arm64 package's window passed 177 UI checks on a Snapdragon sample device, and the
   Intel-x64 package's 179 on an Intel one, under x64 emulation.
 - **Photo and voice on Foundry Local 2.1.0**, the version the Snapdragon and Intel packages run, with the same model

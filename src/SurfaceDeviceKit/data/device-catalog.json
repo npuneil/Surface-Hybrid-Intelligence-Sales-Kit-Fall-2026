@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "catalogVersion": "2026.11.3",
-  "about": "Data-only knowledge for the Surface device kit. Nothing here is a measured result. NPU TOPS are vendor-rated figures, model sizes are file sizes from the Foundry Local catalog as seen on a Surface Laptop Ultra (CUDA and CPU variants), and every plan is re-checked against the live Foundry Local catalog at run time. KV cache shapes come from each model's Hugging Face config.json and the builds' genai_config.json files (checked 2026-11-05). phi-4-mini has no Qualcomm NPU build in the live catalog (checked on a Snapdragon X2 Elite), so noBuild keeps the planners off that lane. qwen3.8-27b has only a CUDA GPU build (checked on a Surface Laptop Ultra, 2026-11-08); Foundry Local 2.1 lists it but cannot load it, so minFoundryLocal keeps older engines off it, and chatTemplateKwargs turns its thinking off so answers start with the code. Its kv entry counts the 16 of its 64 layers that keep a KV cache (the other 48 keep a small fixed-size state), from its genai_config.json. Confirm everything on the exact SKU.",
+  "catalogVersion": "2026.11.4",
+  "about": "Data-only knowledge for the Surface device kit. Nothing here is a measured result, except the measurements the kvCache tight and leanCuda notes cite (Surface Laptop Ultra, 2026-11-18). NPU TOPS are vendor-rated figures, model sizes are file sizes from the Foundry Local catalog as seen on a Surface Laptop Ultra (CUDA and CPU variants), and every plan is re-checked against the live Foundry Local catalog at run time. KV cache shapes come from each model's Hugging Face config.json and the builds' genai_config.json files (checked 2026-11-05). phi-4-mini has no Qualcomm NPU build in the live catalog (checked on a Snapdragon X2 Elite), so noBuild keeps the planners off that lane. qwen3.8-27b has only a CUDA GPU build (checked on a Surface Laptop Ultra, 2026-11-08); Foundry Local 2.1 lists it but cannot load it, so minFoundryLocal keeps older engines off it, and chatTemplateKwargs turns its thinking off so answers start with the code. Its kv entry counts the 16 of its 64 layers that keep a KV cache (the other 48 keep a small fixed-size state), from its genai_config.json. Confirm everything on the exact SKU.",
   "ramTiers": [8, 16, 24, 32, 48, 64, 96, 128],
   "tierTolerance": 0.08,
   "thresholds": {
@@ -27,7 +27,23 @@
     "minWindow": 4096,
     "targetGb": 1.0,
     "cpuBytes": 4,
-    "acceleratorBytes": 2
+    "acceleratorBytes": 2,
+    "tight": {
+      "note": "Small GPU lanes. On CUDA, ONNX Runtime GenAI keeps the KV cache in a device memory arena that grows in steps of up to about arenaStepGb, so once a model has answered, the arena can hold up to twice the cache. On a GPU lane of a listed vendor and kind with no more than maxBudgetGb for models (a 24 GB Surface Laptop Ultra at its default 8 GB split has 6.0 GB), the kit halves the window while the cache would take more than targetGb (never below minWindow) and counts the cache plus that growth, min(cache, arenaStepGb). Measured on a Surface Laptop Ultra planned as the 24 GB model (2026-11-18): Phi-4 mini's first answer added 1.06 GB at a 4K window (a 0.5 GB cache) and 2.06 GB at 8K (1.0 GB). Only unified-memory GPU lanes (the Surface Laptop Ultra, where it was measured); discrete NVIDIA GPUs were not measured and keep the usual count.",
+      "vendors": ["nvidia"],
+      "kinds": ["gpu-unified"],
+      "maxBudgetGb": 8.0,
+      "targetGb": 0.5,
+      "arenaStepGb": 1.0
+    },
+    "leanCuda": {
+      "note": "CUDA builds the kit loads with leaner memory settings, for one load, where the build does not set them itself: providerOptions go into the decoder's CUDA provider options (arena.use_cuda_mempool: the CUDA memory pool instead of an arena that can grow well past what the model uses) and, for chunkModels, chunkSize into search.chunk_size (a prompt is read in chunks of that many tokens, which bounds the memory for its logits; Phi-4 mini has a 200K-token vocabulary). Only the listed models in the listed process architectures (the Arm64 CUDA plugin execution provider was measured), and never a build with CUDA graphs or a paged KV engine. Measured on a Surface Laptop Ultra (2026-11-18), with drafts of the same length within 4 tokens: Qwen2.5 14B's photo and voice workflows (48 GB plan, 32 GB split) peaked at 12.9 GB of GPU memory instead of 14.3 to 14.7 GB, with first words in 0.39 to 0.46 s against 0.37 to 0.48 s; Phi-4 mini at a 4K window on the 24 GB plan peaked at 5.3 to 5.6 GB, against 7.4 to 8.4 GB at the 8K window it was given before; prefill chunks added about 0.07 s to Phi-4 mini's first words and about 0.3 s to Qwen2.5 14B's, so only Phi-4 mini uses them.",
+      "models": ["phi-4-mini", "qwen2.5-1.5b", "qwen2.5-coder-14b", "qwen2.5-14b"],
+      "architectures": ["arm64"],
+      "providerOptions": { "arena.use_cuda_mempool": "1" },
+      "chunkModels": ["phi-4-mini"],
+      "chunkSize": 256
+    }
   },
   "modelClasses": {
     "order": ["XS", "S", "M", "L", "XL"],

@@ -39,6 +39,10 @@ public sealed partial class FoundryEngine : IAsyncDisposable
     /// <summary>The real PC, whatever the service is simulating.</summary>
     public DeviceReport Hardware => Service.Detected;
 
+    /// <summary>Test mode: the sample device the caller plans as (lanes and budgets), so what a model is counted at and the window it
+    /// loads with match that plan. Models still run on this PC. Null: this PC's own profile.</summary>
+    public DeviceProfile? PlanProfile { get; set; }
+
     public EngineState State { get; private set; } = EngineState.NotStarted;
     public string Status { get; private set; } = "Local AI has not started.";
     public string AppDataDirectory { get; private set; } = "";

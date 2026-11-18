@@ -92,6 +92,8 @@ public sealed partial class FoundryEngine
 
         string device = catalog.Lanes[lane.Id].DeviceType;
         string laneLabel = device.ToUpperInvariant();
+        // Counted as the plan counts it: a sample device's lane in test mode (its window and KV count on a tight GPU lane).
+        var costLane = PlanProfile?.Lane(lane.Id) ?? lane;
         IModel? best = null;
         double bestGb = 0;
         bool bestCached = false;
@@ -109,7 +111,7 @@ public sealed partial class FoundryEngine
 
             double gb = (variant.Info.FileSizeMb ?? 0) / 1024.0;
             if (gb <= 0 && spec?.SizeFor(lane.Id) is { } estimate) gb = estimate.Gb;
-            double required = catalog.LoadCost(spec, lane.Id, gb);
+            double required = catalog.LoadCost(spec, costLane, gb);
             if (required > lane.BudgetGb)
             {
                 why ??= $"{title} needs {required:0.0} GB on the {laneLabel}, which has {lane.BudgetGb:0.0} GB.";
@@ -134,7 +136,7 @@ public sealed partial class FoundryEngine
         {
             Workload = workload, Alias = alias, Title = title, Class = spec?.Class ?? "?", ParamsB = spec?.Params ?? 0,
             Lane = lane.Id, Device = laneLabel, Ep = bestEp, EpLabel = EngineFormat.EpLabel(bestEp), VariantId = best.Id,
-            FileGb = bestGb, RequiredGb = catalog.LoadCost(spec, lane.Id, bestGb), Cached = bestCached, Task = best.Info.Task ?? "",
+            FileGb = bestGb, RequiredGb = catalog.LoadCost(spec, costLane, bestGb), Cached = bestCached, Task = best.Info.Task ?? "",
             ContextTokens = window, Variant = best,
             TemplateKwargs = spec?.ChatTemplateKwargs is { Count: > 0 } kwargs ? System.Text.Json.JsonSerializer.Serialize(kwargs) : null,
         }, null);

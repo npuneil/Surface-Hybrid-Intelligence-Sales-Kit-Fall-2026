@@ -796,6 +796,20 @@ internal static class Headless
               "search": { "do_sample": false, "max_length": {{window}}, "past_present_share_buffer": {{(share ? "true" : "false")}} }
             }
             """;
+        // The same shape with CUDA provider options on its decoder, as Foundry Local's CUDA builds ship them.
+        static string CudaConfig(long window, string cudaOptions) => $$"""
+            {
+              "model": {
+                "context_length": {{window}},
+                "decoder": {
+                  "head_size": 128, "hidden_size": 3072, "num_attention_heads": 24, "num_hidden_layers": 32, "num_key_value_heads": 8,
+                  "session_options": { "log_id": "onnxruntime-genai", "provider_options": [ { "cuda": { {{cudaOptions}} } } ] }
+                },
+                "type": "phi3"
+              },
+              "search": { "do_sample": false, "max_length": {{window}}, "past_present_share_buffer": true }
+            }
+            """;
         string Build(string name, string json)
         {
             string folder = Path.Combine(root, name, "v1");
@@ -841,6 +855,48 @@ internal static class Headless
             checks.Add("windows", "gpt-oss 20B gets 16K on the GPU, as planned",
                 Dk.FoundryLocal.ModelWindow.Cap(oss, rule, "gpu")?.Window == 16384 && catalog.KvFor(catalog.Models["gpt-oss-20b"], "gpu")?.Window == 16384);
 
+            // A small NVIDIA GPU (a 24 GB Surface Laptop Ultra at its default split) and a CUDA build shaped like Phi-4 mini's.
+            var tightLane = SimulatedDevices.Find("nvidia-n1x-24")!.Hardware.Profile.Lane("gpu")!;
+            long tightPlanned = catalog.KvFor(catalog.Models["phi-4-mini"], tightLane)?.Window ?? -1;
+            var lean = new Dk.LeanLoad(new Dictionary<string, string> { ["arena.use_cuda_mempool"] = "1" }, 256);
+            string cudaOriginal = CudaConfig(131072, "\"enable_skip_layer_norm_strict_mode\": \"1\"");
+            string phiCuda = Build("phi-cuda", cudaOriginal);
+            string cudaConfig = Dk.FoundryLocal.ModelWindow.ConfigPath(phiCuda) ?? "";
+            var leanCap = Dk.FoundryLocal.ModelWindow.Cap(phiCuda, rule, "gpu", Dk.KvRule.IsTight(rule, tightLane), lean);
+            var expectedLean = JsonNode.Parse(cudaOriginal)!;
+            expectedLean["model"]!["context_length"] = 4096;
+            expectedLean["search"]!["max_length"] = 4096;
+            expectedLean["model"]!["decoder"]!["session_options"]!["provider_options"]![0]!["cuda"]!["arena.use_cuda_mempool"] = "1";
+            expectedLean["search"]!["chunk_size"] = 256;
+            checks.Add("windows", "a small NVIDIA GPU gets the 4K window the plan counts, a lean CUDA build gets its settings, and nothing else changes",
+                leanCap is { Window: 4096 } && tightPlanned == 4096 && leanCap.Lean.SequenceEqual(["arena.use_cuda_mempool=1", "chunk_size=256"])
+                && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(cudaConfig)), expectedLean),
+                $"{leanCap?.Window} tokens, plan {tightPlanned}; {string.Join(", ", leanCap?.Lean ?? [])}");
+            checks.Add("windows", "putting a lean build back restores it exactly",
+                leanCap?.Restore() == true && File.ReadAllText(cudaConfig) == cudaOriginal);
+            string leanOnlyOriginal = CudaConfig(4096, "\"enable_cuda_graph\": \"0\"");
+            string leanOnly = Build("lean-only", leanOnlyOriginal);
+            string leanOnlyConfig = Dk.FoundryLocal.ModelWindow.ConfigPath(leanOnly) ?? "";
+            var leanOnlyCap = Dk.FoundryLocal.ModelWindow.Cap(leanOnly, rule, "gpu", false, lean with { ChunkSize = 0 });
+            var expectedLeanOnly = JsonNode.Parse(leanOnlyOriginal)!;
+            expectedLeanOnly["model"]!["decoder"]!["session_options"]!["provider_options"]![0]!["cuda"]!["arena.use_cuda_mempool"] = "1";
+            checks.Add("windows", "a build that keeps its window still gets the lean settings, without prefill chunks when the model has none",
+                leanOnlyCap is { Plan: null, Window: 0 } && leanOnlyCap.Lean.SequenceEqual(["arena.use_cuda_mempool=1"])
+                && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(leanOnlyConfig)), expectedLeanOnly)
+                && leanOnlyCap.Restore() && File.ReadAllText(leanOnlyConfig) == leanOnlyOriginal,
+                $"{string.Join(", ", leanOnlyCap?.Lean ?? [])}");
+            string graphOriginal = CudaConfig(4096, "\"enable_cuda_graph\": \"1\"");
+            string graph = Build("graph", graphOriginal);
+            string ownOriginal = CudaConfig(4096, "\"arena.use_cuda_mempool\": \"0\"");
+            string own = Build("own", ownOriginal);
+            checks.Add("windows", "lean settings never go to a CUDA-graph build, a build that sets them itself, the CPU lane or a build without CUDA options",
+                Dk.FoundryLocal.ModelWindow.Cap(graph, rule, "gpu", false, lean) is null
+                && File.ReadAllText(Dk.FoundryLocal.ModelWindow.ConfigPath(graph)!) == graphOriginal
+                && Dk.FoundryLocal.ModelWindow.Cap(own, rule, "gpu", false, lean with { ChunkSize = 0 }) is null
+                && File.ReadAllText(Dk.FoundryLocal.ModelWindow.ConfigPath(own)!) == ownOriginal
+                && Dk.FoundryLocal.ModelWindow.Cap(leanOnly, rule, "cpu", false, lean) is null && File.ReadAllText(leanOnlyConfig) == leanOnlyOriginal
+                && Dk.FoundryLocal.ModelWindow.Cap(fits, rule, "gpu", false, lean) is null && File.ReadAllText(Dk.FoundryLocal.ModelWindow.ConfigPath(fits)!) == small);
+
             // Qwen3.8 27B's build: a paged KV engine whose memory profiles switch to bigger block pools, and a KV cache in 16 of its
             // 64 layers (4 KV heads of 256); the other 48 keep a fixed-size state.
             string layerIds = string.Join(", ", Enumerable.Range(0, 16).Select(i => i * 4 + 3));
@@ -872,9 +928,9 @@ internal static class Headless
             expectedPaged["engine"]!["dynamic_batching"]!["num_blocks"] = 64;
             foreach (var profile in expectedPaged["runtime_profiles"]!.AsArray()) profile!["overlay"]!["engine"]!["dynamic_batching"]!["num_blocks"] = 64;
             checks.Add("windows", "Qwen3.8 27B gets 16K in 64 blocks on the GPU in every memory profile, as planned, and nothing else changes",
-                pagedCap is { Window: 16384, Plan.Blocks: 64 } && qwenKv is { Window: 16384 } && Math.Abs(pagedCap.Plan.KvGb - qwenKv.Value.Gb) < 1e-9
+                pagedCap is { Window: 16384, Plan.Blocks: 64 } && qwenKv is { Window: 16384 } && Math.Abs(pagedCap.Plan!.KvGb - qwenKv.Value.Gb) < 1e-9
                 && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(pagedConfig)), expectedPaged),
-                $"{pagedCap?.Window} tokens in {pagedCap?.Plan.Blocks} blocks, {pagedCap?.Plan.KvGb:0.00} GB; plan {qwenKv?.Window} tokens, {qwenKv?.Gb:0.00} GB");
+                $"{pagedCap?.Window} tokens in {pagedCap?.Plan?.Blocks} blocks, {pagedCap?.Plan?.KvGb:0.00} GB; plan {qwenKv?.Window} tokens, {qwenKv?.Gb:0.00} GB");
             checks.Add("windows", "a capped paged build needs no further cap, and putting it back restores it exactly",
                 Dk.FoundryLocal.ModelWindow.PlanCap(File.ReadAllText(pagedConfig), rule, "gpu") is null
                 && pagedCap?.Restore() == true && File.ReadAllText(pagedConfig) == pagedOriginal);
@@ -894,7 +950,7 @@ internal static class Headless
             checks.Add("windows", "a speech build that ships a short max_length gets its whole 448-token window for the load, and nothing else changes",
                 opened is { Window: 448, Plan.BuildWindow: 20 } && JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(whisperConfig)), expectedWhisper)
                 && Dk.FoundryLocal.ModelWindow.FromConfig(whisperConfig) == 448,
-                $"{opened?.Window} tokens instead of {opened?.Plan.BuildWindow}");
+                $"{opened?.Window} tokens instead of {opened?.Plan?.BuildWindow}");
             string wholeWhisper = whisperOriginal.Replace("\"max_length\": 20", "\"max_length\": 448");
             string whole = Build("whisper-whole", wholeWhisper);
             checks.Add("windows", "putting the speech window back restores the build exactly, and a build with its whole window is left alone",

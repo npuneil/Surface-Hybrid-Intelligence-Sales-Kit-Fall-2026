@@ -171,10 +171,15 @@ internal static class Tiers
         return new Assessment(hw, cls, line, tiers, demos, expected);
 
         // What the smallest model with a build for this lane needs, KV cache included (as the plan counts it).
-        double SmallestNeed(IEnumerable<string> aliases, string lane) => aliases
-            .Select(a => catalog.Models.GetValueOrDefault(a))
-            .Where(m => m is not null && m.HasBuildOn(lane, p.Lane(lane)?.Vendor ?? "") && m.SizeFor(lane) is not null)
-            .Select(m => catalog.LoadCost(m, lane, m!.SizeFor(lane)!.Value.Gb)).DefaultIfEmpty(0).Min();
+        double SmallestNeed(IEnumerable<string> aliases, string lane)
+        {
+            var info = p.Lane(lane);
+            return aliases
+                .Select(a => catalog.Models.GetValueOrDefault(a))
+                .Where(m => m is not null && m.HasBuildOn(lane, info?.Vendor ?? "") && m.SizeFor(lane) is not null)
+                .Select(m => info is null ? catalog.LoadCost(m, lane, m!.SizeFor(lane)!.Value.Gb) : catalog.LoadCost(m, info, m!.SizeFor(lane)!.Value.Gb))
+                .DefaultIfEmpty(0).Min();
+        }
     }
 
     private static string ClassLine(HardwareInfo hw, Dk.LaneInfo gpuLane, bool codeFits)

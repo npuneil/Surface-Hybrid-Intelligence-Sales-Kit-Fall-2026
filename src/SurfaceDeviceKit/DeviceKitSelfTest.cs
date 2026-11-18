@@ -115,6 +115,35 @@ public static class DeviceKitSelfTest
         Check("kv: the model-free cost is unchanged", Math.Abs(catalog.LoadCost(4.0) - (4.0 * 1.15 + 0.5)) < 1e-9
             && Math.Abs(catalog.LoadCost(null, "gpu", 4.0) - catalog.LoadCost(4.0)) < 1e-9);
 
+        // Small NVIDIA GPU lanes: a smaller cache target, and the cache counted with the CUDA arena's growth past it.
+        var rule = catalog.KvCache;
+        var tightLane = reports["nvidia-n1x-24"].Profile.Lane("gpu")!;
+        var phi = catalog.Models["phi-4-mini"];
+        double tightCost = Math.Round(catalog.LoadCost(phi, tightLane, phi.SizeFor("gpu")!.Value.Gb), 2, MidpointRounding.AwayFromZero);
+        Check("kv: phi-4-mini on a 24 GB Surface Laptop Ultra's GPU: 4096 tokens, 5.64 GB to load",
+            KvRule.IsTight(rule, tightLane) && catalog.KvFor(phi, tightLane)?.Window == 4096 && Math.Abs(tightCost - 5.64) < 0.001,
+            $"got {catalog.KvFor(phi, tightLane)?.Window} tokens, {tightCost:0.00} GB");
+        var roomy = new[] { "nvidia-n1x-32", "nvidia-n1x-64", "nvidia-n1x-128" }.Where(id => KvRule.IsTight(rule, reports[id].Profile.Lane("gpu"))).ToList();
+        Check("kv: bigger GPU lanes and the CPU lane keep the normal rule",
+            roomy.Count == 0 && !KvRule.IsTight(rule, reports["nvidia-n1x-24"].Profile.Lane("cpu")), string.Join(", ", roomy));
+        var discrete = reports["nvidia-dgpu-16"].Profile.Lane("gpu");
+        Check("kv: a small discrete NVIDIA GPU keeps the normal rule (only the unified GPU was measured)",
+            discrete is { Kind: "gpu-discrete", Available: true } && discrete.BudgetGb <= (rule.Tight?.MaxBudgetGb ?? 0) && !KvRule.IsTight(rule, discrete),
+            $"{discrete?.Kind} {discrete?.BudgetGb:0.0} GB");
+
+        // Lean CUDA settings: the CUDA memory pool for the listed models, prefill chunks only for those that list them too.
+        var leanPhi = KvRule.Lean(rule, "phi-4-mini", "gpu", "cuda", "Arm64");
+        var leanQwen = KvRule.Lean(rule, "qwen2.5-14b", "gpu", "cuda", "Arm64");
+        Check("lean cuda: listed models on the GPU with CUDA in an Arm64 process; prefill chunks only for phi-4-mini",
+            leanPhi is { ChunkSize: 256 } && leanPhi.ProviderOptions.GetValueOrDefault("arena.use_cuda_mempool") == "1"
+            && leanQwen is { ChunkSize: 0 } && leanQwen.ProviderOptions.Count == 1);
+        Check("lean cuda: nothing for an x64 process, the CPU lane, another provider or an unlisted model",
+            KvRule.Lean(rule, "phi-4-mini", "gpu", "cuda", "X64") is null && KvRule.Lean(rule, "phi-4-mini", "cpu", "cpu", "Arm64") is null
+            && KvRule.Lean(rule, "phi-4-mini", "gpu", "webgpu", "Arm64") is null && KvRule.Lean(rule, "qwen3.8-27b", "gpu", "cuda", "Arm64") is null);
+        var leanUnknown = (rule.LeanCuda?.Models ?? []).Concat(rule.LeanCuda?.ChunkModels ?? []).Where(a => !catalog.Models.ContainsKey(a)).ToList();
+        Check("lean cuda: every listed model is in the catalog, and chunked models are lean models",
+            leanUnknown.Count == 0 && (rule.LeanCuda?.ChunkModels ?? []).All(a => rule.LeanCuda!.Models.Contains(a)), string.Join(", ", leanUnknown));
+
         // Foundry Local has no Phi-4 mini build for the Qualcomm NPU (it has one for Intel's), so Snapdragon NPU ladders skip it.
         static List<string> NpuChat(DeviceReport r) => r.Plans["chat"].Lanes.First(l => l.Lane == "npu").Ladder.Select(m => m.Alias).ToList();
         var snapdragonNpu = NpuChat(reports["snapdragon-x-elite-64"]);

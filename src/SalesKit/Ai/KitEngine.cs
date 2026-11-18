@@ -116,8 +116,9 @@ internal sealed class KitEngine : IAsyncDisposable
 
     internal HardwareInfo Hardware { get; }
 
-    /// <summary>Test mode (--plan-as): plans with a sample device's lanes and budgets instead of this PC's; models still run on this PC.</summary>
-    internal SurfaceDeviceKit.DeviceProfile? PlanProfile { get; init; }
+    /// <summary>Test mode (--plan-as): plans with a sample device's lanes and budgets instead of this PC's; models still run on this PC,
+    /// counted and windowed as on the sample device.</summary>
+    internal SurfaceDeviceKit.DeviceProfile? PlanProfile { get => Foundry.PlanProfile; init => Foundry.PlanProfile = value; }
 
     internal Fl.FoundryEngine Foundry { get; }
 

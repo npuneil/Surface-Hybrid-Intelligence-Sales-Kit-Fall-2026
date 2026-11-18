@@ -126,9 +126,11 @@ internal static class MemoryTiers
     internal const string Estimates =
         "Planning estimates from the device kit's catalog: a model needs its file size plus 15% and 0.5 GB to load, plus its KV cache " +
         "(the memory that holds the conversation) for the context window the kit gives it: up to 16K tokens, 4K on an NPU, and less where " +
-        "that cache would pass 1 GB. Splits for 24 to 64 GB follow a third-party table of the NVIDIA app and were not measured on a Surface; " +
-        "both 128 GB splits were measured on a Surface Laptop Ultra. Windows sees about 1.5 GB less than the memory the GPU leaves it, " +
-        "as measured on the 128 GB Surface Laptop Ultra. Confirm memory options on the exact SKU.";
+        "that cache would pass 1 GB. On a Surface Laptop Ultra whose GPU has 8 GB or less for models, such as the 24 GB size at its default " +
+        "split, the cache stays near 0.5 GB where the model allows, and is counted again (up to 1 GB more) for the way the CUDA runtime " +
+        "grows its memory. Splits for 24 to 64 GB follow a third-party table of " +
+        "the NVIDIA app and were not measured on a Surface; both 128 GB splits were measured on a Surface Laptop Ultra. Windows sees about " +
+        "1.5 GB less than the memory the GPU leaves it, as measured on the 128 GB Surface Laptop Ultra. Confirm memory options on the exact SKU.";
 
     internal sealed record HowToStep(string Title, string Detail, string[] Sources);
 

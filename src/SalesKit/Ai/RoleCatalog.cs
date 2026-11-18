@@ -223,7 +223,7 @@ internal static class RoleCatalog
             // The live engine finds a missing build in the live catalog; the catalog alone needs the list.
             if (!spec.HasBuildOn(laneId, lane.Vendor)) continue;
             if (spec.SizeFor(laneId) is not { } size) continue;
-            double required = Math.Round(catalog.LoadCost(spec, laneId, size.Gb), 2, MidpointRounding.AwayFromZero);
+            double required = Math.Round(catalog.LoadCost(spec, lane, size.Gb), 2, MidpointRounding.AwayFromZero);
             string key = MemoryLedger.Key(alias, laneId);
             if (required > lane.BudgetGb + 1e-9 || !ledger.Fits(key, lane, required)) continue;
             ledger.Hold(key, lane, required);

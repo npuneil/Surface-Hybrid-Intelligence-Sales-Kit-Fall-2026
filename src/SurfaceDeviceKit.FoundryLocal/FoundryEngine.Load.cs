@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.AI.Foundry.Local;
 
 namespace SurfaceDeviceKit.FoundryLocal;
@@ -88,7 +89,7 @@ public sealed partial class FoundryEngine
                 await model.LoadAsync(ct);
             }
             var loaded = new LoadedModel { Model = model, Choice = choice, WasCached = cached, LoadSeconds = clock.Elapsed.TotalSeconds };
-            if (cap is not null) loaded.ContextTokens = cap.Window;
+            if (cap?.Plan is not null) loaded.ContextTokens = cap.Window;
             if (loaded.ContextTokens is not > 0) loaded.ContextTokens = await ModelWindow.ReadAsync(model, ct);
             if (choice.IsChat)
             {
@@ -161,8 +162,9 @@ public sealed partial class FoundryEngine
 
     /// <summary>
     /// Gives a chat build on the GPU or CPU the context window <see cref="KvRule"/> allows for this load (see <see cref="ModelWindow.Cap"/>):
-    /// ONNX Runtime GenAI reserves the KV cache for the whole window, so a 128K window would take more memory than the plan counted.
-    /// Never stops a load: a build it cannot read or write loads as it shipped.
+    /// ONNX Runtime GenAI reserves the KV cache for the whole window, so a 128K window would take more memory than the plan counted. On a
+    /// tight GPU lane (<see cref="KvRule.IsTight"/>, of the sample device in test mode) the window is smaller, and a CUDA build the catalog
+    /// lists also gets the lean memory settings (<see cref="KvRule.Lean"/>). Never stops a load: a build it cannot read or write loads as it shipped.
     /// </summary>
     private async Task<WindowCap?> CapWindowAsync(ResolvedModel choice, CancellationToken ct)
     {
@@ -172,12 +174,18 @@ public sealed partial class FoundryEngine
         {
             string folder = await choice.Variant.GetPathAsync(ct);
             if (string.IsNullOrWhiteSpace(folder)) return null;
-            var cap = ModelWindow.Cap(folder, Service.Catalog.KvCache, laneId);
-            if (cap is not null)
-                Log($"Context window for {choice.VariantId}: {cap.Plan.Window:N0} tokens for this load instead of the build's {cap.Plan.BuildWindow:N0}, " +
-                    (cap.Plan.Blocks is { } blocks
-                        ? $"in {blocks:N0} KV blocks, so its KV cache takes {cap.Plan.KvGb:0.00} GB instead of up to {cap.Plan.BuildKvGb:0.00} GB."
-                        : $"so its KV cache takes {cap.Plan.KvGb:0.00} GB instead of {cap.Plan.BuildKvGb:0.00} GB."));
+            var rule = Service.Catalog.KvCache;
+            bool tight = KvRule.IsTight(rule, (PlanProfile ?? Hardware.Profile).Lane(laneId));
+            var lean = KvRule.Lean(rule, choice.Alias, laneId, choice.Ep, RuntimeInformation.ProcessArchitecture.ToString());
+            var cap = ModelWindow.Cap(folder, rule, laneId, tight, lean);
+            if (cap?.Plan is { } plan)
+                Log($"Context window for {choice.VariantId}: {plan.Window:N0} tokens for this load instead of the build's {plan.BuildWindow:N0}, " +
+                    (plan.Blocks is { } blocks
+                        ? $"in {blocks:N0} KV blocks, so its KV cache takes {plan.KvGb:0.00} GB instead of up to {plan.BuildKvGb:0.00} GB."
+                        : $"so its KV cache takes {plan.KvGb:0.00} GB instead of {plan.BuildKvGb:0.00} GB.") +
+                    (tight ? " (Small-GPU rule: this GPU lane has little memory for models.)" : ""));
+            if (cap is { Lean.Count: > 0 })
+                Log($"Lean CUDA memory settings for {choice.VariantId} for this load: {string.Join(", ", cap.Lean)}.");
             return cap;
         }
         catch (OperationCanceledException) { throw; }
@@ -198,8 +206,8 @@ public sealed partial class FoundryEngine
             string folder = await choice.Variant.GetPathAsync(ct);
             if (string.IsNullOrWhiteSpace(folder)) return null;
             var opened = ModelWindow.OpenSpeechWindow(folder);
-            if (opened is not null)
-                Log($"Transcript length for {choice.VariantId}: up to {opened.Plan.Window:N0} tokens a part for this load instead of the build's {opened.Plan.BuildWindow:N0}.");
+            if (opened?.Plan is { } plan)
+                Log($"Transcript length for {choice.VariantId}: up to {plan.Window:N0} tokens a part for this load instead of the build's {plan.BuildWindow:N0}.");
             return opened;
         }
         catch (OperationCanceledException) { throw; }
@@ -212,7 +220,11 @@ public sealed partial class FoundryEngine
 
     private void PutBackWindow(ResolvedModel choice, WindowCap cap)
     {
-        try { if (cap.Restore()) Log($"Put back the build's own genai_config.json for {choice.VariantId}; the loaded model keeps {cap.Window:N0} tokens."); }
+        try
+        {
+            if (cap.Restore())
+                Log($"Put back the build's own genai_config.json for {choice.VariantId}" + (cap.Plan is not null ? $"; the loaded model keeps {cap.Window:N0} tokens." : "."));
+        }
         catch (Exception exception) { Log($"Could not put back genai_config.json for {choice.VariantId} ({exception.Message}). The next load or --restore-windows puts it back."); }
     }
 

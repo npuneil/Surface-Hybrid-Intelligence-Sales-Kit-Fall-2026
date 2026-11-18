@@ -77,9 +77,9 @@ public static class ModelWindow
     /// shape, or it already asks for no more than the rule allows. A build with a paged KV engine (<c>engine.dynamic_batching</c>) reserves
     /// num_blocks × block_size tokens of cache, and its runtime profiles switch to bigger pools by device memory, so its plan also gives the
     /// block count that holds the window. Only layers that keep a window-long cache count: a build that lists state groups keeps a
-    /// fixed-size state in its other (linear-attention) layers.
+    /// fixed-size state in its other (linear-attention) layers. On a tight GPU lane (<see cref="KvRule.IsTight"/>) the rule's smaller target applies.
     /// </summary>
-    public static WindowPlan? PlanCap(string json, KvCacheSection rule, string laneId)
+    public static WindowPlan? PlanCap(string json, KvCacheSection rule, string laneId, bool tight = false)
     {
         if (laneId == "npu") return null;
         using var document = JsonDocument.Parse(json, JsonOptions);
@@ -99,7 +99,7 @@ public static class ModelWindow
         long? headSize = Positive(decoder, "head_size") ?? (hidden is { } h && heads is { } n ? (long?)(h / n) : null);
         if (layers is null || kvHeads is null || headSize is not > 0) return null;
         long perToken = KvRule.BytesPerToken((int)layers.Value, (int)kvHeads.Value, (int)headSize.Value, KvRule.BytesPerValue(rule, laneId));
-        long window = KvRule.Window(rule, own.Value, perToken, npu: false);
+        long window = KvRule.Window(rule, own.Value, perToken, npu: false, tight);
         if (paged is { } engine)
         {
             window = Math.Min(window, max.Value);
@@ -173,23 +173,20 @@ public static class ModelWindow
 
     /// <summary>
     /// Writes the window <see cref="PlanCap"/> gives a build into its genai_config.json, for one load: ONNX Runtime GenAI reads the file
-    /// when the model loads and reserves the KV cache for that many tokens. The build's own file is kept next to it as
-    /// genai_config.json.original until <see cref="Restore"/> puts it back. NPU builds are never touched: they are compiled for fixed
-    /// shapes. Returns null, with the build as it shipped, when there is nothing to cap or the file is not understood.
+    /// when the model loads and reserves the KV cache for that many tokens. With <paramref name="lean"/> on the GPU lane it also writes the
+    /// lean CUDA settings (see <see cref="WriteLean"/>). The build's own file is kept next to it as genai_config.json.original until
+    /// <see cref="Restore"/> puts it back. NPU builds are never touched: they are compiled for fixed shapes. Returns null, with the build
+    /// as it shipped, when there is nothing to change or the file is not understood.
     /// </summary>
-    public static WindowCap? Cap(string folder, KvCacheSection rule, string laneId)
+    public static WindowCap? Cap(string folder, KvCacheSection rule, string laneId, bool tight = false, LeanLoad? lean = null)
     {
         if (laneId == "npu" || ConfigPath(folder) is not { } config) return null;
         string original = config + OriginalSuffix;
         string text = File.ReadAllText(File.Exists(original) ? original : config);
-        if (PlanCap(text, rule, laneId) is not { } plan)
-        {
-            Restore(config);
-            return null;
-        }
+        var plan = PlanCap(text, rule, laneId, tight);
 
-        string capped;
-        if (plan.Blocks is not null)
+        string capped = text;
+        if (plan is { Blocks: not null })
         {
             if (WritePaged(text, plan.Window) is not { } paged)
             {
@@ -198,17 +195,28 @@ public static class ModelWindow
             }
             capped = paged;
         }
-        else
+        else if (plan is not null)
         {
             capped = MaxLength.Replace(text, m => m.Groups[1].Value + plan.Window.ToString(System.Globalization.CultureInfo.InvariantCulture), 1);
             capped = ContextLength.Replace(capped, m => m.Groups[1].Value + plan.Window.ToString(System.Globalization.CultureInfo.InvariantCulture), 1);
         }
+
+        IReadOnlyList<string> applied = [];
+        if (lean is not null && laneId == "gpu" && WriteLean(capped, lean) is { } leaned)
+            (capped, applied) = leaned;
+        if (plan is null && applied.Count == 0)
+        {
+            Restore(config);
+            return null;
+        }
+
         using (var check = JsonDocument.Parse(capped, JsonOptions))
         {
             var root = check.RootElement;
-            bool ok = Positive(root, "search", "max_length") == plan.Window
-                && (!HasNumber(root, "model", "context_length") || Positive(root, "model", "context_length") == plan.Window)
-                && PlanCap(capped, rule, laneId) is null;
+            bool ok = (plan is null || (Positive(root, "search", "max_length") == plan.Window
+                    && (!HasNumber(root, "model", "context_length") || Positive(root, "model", "context_length") == plan.Window)))
+                && PlanCap(capped, rule, laneId, tight) is null
+                && (applied.Count == 0 || WriteLean(capped, lean!) is null);
             if (!ok)
             {
                 Restore(config);
@@ -220,7 +228,42 @@ public static class ModelWindow
         string temp = config + ".kit-tmp";
         File.WriteAllText(temp, capped, new UTF8Encoding(false));
         File.Move(temp, config, overwrite: true);
-        return new WindowCap(config, plan);
+        return new WindowCap(config, plan, applied);
+    }
+
+    /// <summary>
+    /// Adds lean CUDA settings to a build's genai_config.json text: the provider options to the decoder's CUDA provider options and the
+    /// chunk size as search.chunk_size (prefill in chunks of that many tokens), each only where the build does not set it. Null, with
+    /// nothing to write, for a build without CUDA provider options on its decoder, with a paged KV engine or with CUDA graphs on, or when
+    /// the build already sets everything. Applied settings come back as "key=value".
+    /// </summary>
+    private static (string Text, IReadOnlyList<string> Applied)? WriteLean(string text, LeanLoad lean)
+    {
+        if (JsonNode.Parse(text, documentOptions: JsonOptions) is not JsonObject root) return null;
+        if (Obj(root, "engine") is { } engine && engine["dynamic_batching"] is not null) return null;
+        if (Obj(Obj(Obj(root, "model"), "decoder"), "session_options")?["provider_options"] is not JsonArray providers) return null;
+        if (providers.OfType<JsonObject>().Select(entry => Obj(entry, "cuda")).OfType<JsonObject>().FirstOrDefault() is not { } cuda) return null;
+        if (On(cuda["enable_cuda_graph"])) return null;
+
+        var applied = new List<string>();
+        foreach (var (key, value) in lean.ProviderOptions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            if (!cuda.ContainsKey(key))
+            {
+                cuda[key] = value;
+                applied.Add($"{key}={value}");
+            }
+        if (lean.ChunkSize > 0 && Obj(root, "search") is { } search && !search.ContainsKey("chunk_size"))
+        {
+            search["chunk_size"] = lean.ChunkSize;
+            applied.Add($"chunk_size={lean.ChunkSize}");
+        }
+        return applied.Count == 0 ? null : (root.ToJsonString(PagedWriteOptions), applied);
+
+        static JsonObject? Obj(JsonNode? parent, string key) => parent is JsonObject o && o[key] is JsonObject child ? child : null;
+        static bool On(JsonNode? node) => node is JsonValue value
+            && (value.TryGetValue(out string? word) ? word is "1" || string.Equals(word, "true", StringComparison.OrdinalIgnoreCase)
+                : value.TryGetValue(out bool flag) ? flag
+                : value.TryGetValue(out long number) && number != 0);
     }
 
     /// <summary>
@@ -307,12 +350,15 @@ public static class ModelWindow
 /// its runtime profiles could pick.</summary>
 public sealed record WindowPlan(long Window, long BuildWindow, double KvGb, double BuildKvGb, long? Blocks = null);
 
-/// <summary>A window the kit wrote into a build's genai_config.json for one load. <see cref="Restore"/> puts the build's own file back.</summary>
-public sealed class WindowCap(string configPath, WindowPlan plan)
+/// <summary>What the kit wrote into a build's genai_config.json for one load: a window (<see cref="Plan"/>, null when the build keeps its
+/// own) and lean CUDA settings (<see cref="Lean"/>, "key=value", empty when none). <see cref="Restore"/> puts the build's own file back.</summary>
+public sealed class WindowCap(string configPath, WindowPlan? plan, IReadOnlyList<string>? lean = null)
 {
     public string ConfigPath { get; } = configPath;
-    public WindowPlan Plan { get; } = plan;
-    public long Window => Plan.Window;
+    public WindowPlan? Plan { get; } = plan;
+    /// <summary>The window written for this load, or 0 when the build keeps its own.</summary>
+    public long Window => Plan?.Window ?? 0;
+    public IReadOnlyList<string> Lean { get; } = lean ?? [];
 
     public bool Restore() => ModelWindow.Restore(ConfigPath);
 }

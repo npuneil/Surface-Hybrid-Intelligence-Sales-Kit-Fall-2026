@@ -6,7 +6,7 @@ For SSPs and PDMs. The kit is one Windows app that shows Hybrid Intelligence liv
 
 ## Get ready the day before
 
-1. Get the zip for your Surface from wherever your team shared the kit (it's also on the kit's [v3.0.0-rc4 release](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit-Fall-2026/releases/tag/v3.0.0-rc4) on GitHub, for those with access). Right-click it, select **Properties**, tick **Unblock**, then **OK**, and extract it to a local folder such as `C:\Demos`, not a OneDrive-synced folder.
+1. Get the zip for your Surface from wherever your team shared the kit (it's also on the kit's [v3.0.0-rc5 release](https://github.com/npuneil/Surface-Hybrid-Intelligence-Sales-Kit-Fall-2026/releases/tag/v3.0.0-rc5) on GitHub, for those with access). Right-click it, select **Properties**, tick **Unblock**, then **OK**, and extract it to a local folder such as `C:\Demos`, not a OneDrive-synced folder.
 
    | Your Surface | Zip |
    | --- | --- |
@@ -116,7 +116,7 @@ In our tests on the 128 GB Surface Laptop Ultra, with the built-in samples:
 - Qwen3-VL 8B on the RTX GPU read each photo in 7 to 9 seconds, every word matching the sample. Qwen3-VL 4B on the CPU, as smaller Ultras run it, took 13.6 to 17.3 seconds, with 98 to 100% of words matching and every key detail.
 - Whisper large-v3 turbo transcribed the 54.8-second dictation in 1.4 to 7.4 seconds on the RTX GPU and 7.6 to 8.0 seconds on the CPU, with 96% of words matching and both medicines right.
 - Whisper small, which the kit plans on a 24 GB Ultra and on 16 GB Surfaces that run the workflows with Phi-4 mini, heard "lisinopril" and "metformin" wrong. So the kit greys the dictation where it plans Whisper small, says why, and names the Ultra that runs it; the energy voice note still runs.
-- The drafts written from a full reading kept every key detail on the first run 80 times in 81: gpt-oss 20B 31 of 32, Qwen2.5 14B 20 of 20 and Phi-4 mini 29 of 29. Once gpt-oss 20B's after-visit summary had every fact but headed two sections "Medicated" and "Plan" instead of **Medicines** and **Your next steps**; the kit said what the draft missed, and the next run was right.
+- The drafts written from a full reading kept every key detail on the first run 98 times in 99: gpt-oss 20B 31 of 32, Qwen2.5 14B 24 of 24 and Phi-4 mini 43 of 43. Once gpt-oss 20B's after-visit summary had every fact but headed two sections "Medicated" and "Plan" instead of **Medicines** and **Your next steps**; the kit said what the draft missed, and the next run was right.
 
 Each card shows what was read before the draft, so point at the reading first: the handwriting or the recording became text on this Surface.
 
@@ -128,7 +128,7 @@ The kit runs the workflows with the biggest model that fits the Surface, and the
 | --- | --- | --- |
 | Surface Laptop Ultra 128 GB, or 64 GB with the NVIDIA app maximum | gpt-oss 20B, GPU | 158 of 160, and 88 of 88 since version 3.0.0-rc2 |
 | Surface Laptop Ultra 64 GB at the default, or 48 GB with the NVIDIA app maximum | Qwen2.5 14B, GPU | 48 of 48 |
-| Surface Laptop Ultra 24 GB, or 32 or 48 GB at the default; Intel Core Ultra with 16 GB or more; Snapdragon X or X2 with 24 GB or more; other Surfaces with 16 GB or more | Phi-4 mini, on the NPU (Intel), the GPU or the CPU | 56 of 56 on the GPU and 48 of 48 on the CPU; not yet tested on an NPU or a Snapdragon GPU |
+| Surface Laptop Ultra 24 GB, or 32 or 48 GB at the default; Intel Core Ultra with 16 GB or more; Snapdragon X or X2 with 24 GB or more; other Surfaces with 16 GB or more | Phi-4 mini, on the NPU (Intel), the GPU or the CPU | 72 of 72 on the GPU and 56 of 56 on the CPU; not yet tested on an NPU or a Snapdragon GPU |
 | Snapdragon X or X2 with 16 GB, Surface Laptop Ultra 32 GB at the NVIDIA app maximum, and Surfaces with 8 GB | None: the workflows are greyed | Smaller models missed key details in our tests (Phi-3.5 mini in 4 of 16 drafts, Qwen2.5 0.5B in all 16), so the workflows need Phi-4 mini at the least |
 
 Even gpt-oss 20B slips now and then: twice in its 160 drafts, both before version 3.0.0-rc2, and once in its 32 photo and voice drafts (see [Photo and voice](#photo-and-voice)). Once the legal draft marked every change "Not covered", though the playbook covers five of the six; once the retail draft left out the restock of SKU 88213. Each time the kit named what the draft missed ("The draft missed: 88213. Run it again."), and the next run was right.

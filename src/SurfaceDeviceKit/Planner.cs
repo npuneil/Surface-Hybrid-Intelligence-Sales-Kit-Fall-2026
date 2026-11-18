@@ -32,7 +32,7 @@ public static class Planner
                 if (catalog.ModelClasses.Rank(model.Class) > cap) continue;
                 if (!model.HasBuildOn(lane.Id, lane.Vendor)) continue;
                 if (model.SizeFor(lane.Id) is not { } size) continue;
-                double required = catalog.LoadCost(model, lane.Id, size.Gb);
+                double required = catalog.LoadCost(model, lane, size.Gb);
                 if (required > lane.BudgetGb) continue;
                 ladder.Add(new ModelChoice(alias, model.Title, model.Class, model.Params,
                     Classifier.R(size.Gb), size.Estimated, Classifier.R(required)));

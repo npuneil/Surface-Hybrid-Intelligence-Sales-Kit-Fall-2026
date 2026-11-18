@@ -231,12 +231,25 @@ public sealed class Catalog
     /// <summary>What a model needs to load on a lane: weights, runtime overhead and its KV cache at the window <see cref="KvRule"/> gives it there.</summary>
     public double LoadCost(ModelSpec? model, string laneId, double sizeGb) => LoadCost(sizeGb) + (KvFor(model, laneId)?.Gb ?? 0);
 
+    /// <summary>What a model needs to load on this lane. On a tight GPU lane (<see cref="KvRule.IsTight"/>) the window is smaller and the
+    /// KV cache counts with the allocator's growth past it (<see cref="KvRule.HeldGb"/>).</summary>
+    public double LoadCost(ModelSpec? model, LaneInfo lane, double sizeGb)
+    {
+        bool tight = KvRule.IsTight(KvCache, lane);
+        return LoadCost(sizeGb) + (KvFor(model, lane.Id, tight) is { } kv ? KvRule.HeldGb(KvCache, kv.Gb, tight) : 0);
+    }
+
     /// <summary>The context window the kit gives a model on a lane and the GiB its KV cache then takes; null when the catalog has no KV shape for it.</summary>
-    public (long Window, double Gb)? KvFor(ModelSpec? model, string laneId)
+    public (long Window, double Gb)? KvFor(ModelSpec? model, string laneId) => KvFor(model, laneId, tight: false);
+
+    /// <summary>As <see cref="KvFor(ModelSpec?, string)"/>, with the smaller window of a tight GPU lane (<see cref="KvRule.IsTight"/>).</summary>
+    public (long Window, double Gb)? KvFor(ModelSpec? model, LaneInfo lane) => KvFor(model, lane.Id, KvRule.IsTight(KvCache, lane));
+
+    private (long Window, double Gb)? KvFor(ModelSpec? model, string laneId, bool tight)
     {
         if (model?.Kv is not { } kv) return null;
         long perToken = KvRule.BytesPerToken(kv.Layers, kv.KvHeads, kv.HeadSize, KvRule.BytesPerValue(KvCache, laneId));
-        long window = KvRule.Window(KvCache, kv.Window, perToken, laneId == "npu");
+        long window = KvRule.Window(KvCache, kv.Window, perToken, laneId == "npu", tight);
         return (window, KvRule.Gb(window, perToken));
     }
 }

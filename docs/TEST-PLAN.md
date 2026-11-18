@@ -267,7 +267,7 @@ memory, so only the runs that fit beside it were done again:
 
   | Plan | Passed (greyed) | Kit's GPU count | Most GPU memory used (rc4) | What the kit lets models use |
   | --- | --- | --- | --- | --- |
-  | 24 GB, 8 GB GPU | 17 (3), in each of two runs | 5.6 GB | 5.6 and 5.4 GB (8.3 GB) | 6.0 GB |
+  | 24 GB, 8 GB GPU | 17 (3), in each of three runs | 5.6 GB | 5.6, 5.4 and 5.3 GB (8.3 GB) | 6.0 GB |
   | 32 GB, 14.5 GB GPU | 15 (5) | 11.4 GB | 10.1 GB (11.5 GB) | 12.5 GB |
   | 32 GB, 16 GB GPU | 7 (13) | 13.7 GB | 11.5 GB (13.5 GB) | 14.0 GB |
 
@@ -276,9 +276,9 @@ memory, so only the runs that fit beside it were done again:
   the plan counts for the two; at the maximum, Qwen2.5 14B and turbo used at most 13.7 GB, about 0.9 GB more than their
   12.8 GB (14.3 and 14.7 GB with rc4's settings). The full 48, 64 and 128 GB plans and `Test-ThisPC.cmd` each used 26.7
   GB or more of this PC's memory with rc4, more than the other app left free, so they haven't run with rc5.
-- **Drafts:** industry, Phi-4 mini 16 of 16 on the GPU and 8 of 8 on the CPU; from a photo or voice note, Phi-4 mini
-  14 of 14 and Qwen2.5 14B 4 of 4, each with every key detail on the first run. Phi-4 mini now reads each prompt 256
-  tokens at a time, and gave first words on the GPU in 0.14 to 0.54 s (0.12 to 0.2 s with rc4).
+- **Drafts:** industry, Phi-4 mini 24 of 24 on the GPU and 8 of 8 on the CPU; from a photo or voice note, Phi-4 mini
+  17 of 17 and Qwen2.5 14B 4 of 4, each with every key detail on the first run. Phi-4 mini now reads each prompt 256
+  tokens at a time, and gave first words on the GPU in 0.13 to 0.54 s (0.12 to 0.2 s with rc4).
 - **All four packages** built and start-checked here: each self-test passes 949 checks, each probe names its package,
   and each window passes 177 to 183 UI checks on a sample device of its family (the x64 packages under emulation).
 - **All 32 sample devices** pass the self-test's plan checks and, with `--simulate`, the window's UI checks (172 to 178

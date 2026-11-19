@@ -113,25 +113,25 @@ Text only is one way in. Under **Photo and voice**, four workflows start from a 
 
 In our tests on the 128 GB Surface Laptop Ultra, with the built-in samples:
 
-- Qwen3-VL 8B on the RTX GPU read each photo in 7 to 9 seconds, every word matching the sample. Qwen3-VL 4B on the CPU, as smaller Ultras run it, took 13.6 to 17.3 seconds, with 98 to 100% of words matching and every key detail.
-- Whisper large-v3 turbo transcribed the 54.8-second dictation in 1.4 to 7.4 seconds on the RTX GPU and 7.6 to 8.0 seconds on the CPU, with 96% of words matching and both medicines right.
+- Qwen3-VL 8B on the RTX GPU read each photo in 6 to 9 seconds, every word matching the sample. Qwen3-VL 4B on the CPU, as smaller Ultras run it, took 13.3 to 17.3 seconds, with 98 to 100% of words matching and every key detail.
+- Whisper large-v3 turbo transcribed the 54.8-second dictation in 1.4 to 7.4 seconds on the RTX GPU and 7.4 to 8.0 seconds on the CPU, with 96% of words matching and both medicines right.
 - Whisper small, which the kit plans on a 24 GB Ultra and on 16 GB Surfaces that run the workflows with Phi-4 mini, heard "lisinopril" and "metformin" wrong. So the kit greys the dictation where it plans Whisper small, says why, and names the Ultra that runs it; the energy voice note still runs.
-- The drafts written from a full reading kept every key detail on the first run 101 times in 102: gpt-oss 20B 31 of 32, Qwen2.5 14B 24 of 24 and Phi-4 mini 46 of 46. Once gpt-oss 20B's after-visit summary had every fact but headed two sections "Medicated" and "Plan" instead of **Medicines** and **Your next steps**; the kit said what the draft missed, and the next run was right.
+- The drafts written from a full reading kept every key detail on the first run 125 times in 126: gpt-oss 20B 43 of 44, Qwen2.5 14B 32 of 32 and Phi-4 mini 50 of 50. Once gpt-oss 20B's after-visit summary had every fact but headed two sections "Medicated" and "Plan" instead of **Medicines** and **Your next steps**; the kit said what the draft missed, and the next run was right.
 
 Each card shows what was read before the draft, so point at the reading first: the handwriting or the recording became text on this Surface.
 
 ### Which model writes the draft
 
-The kit runs the workflows with the biggest model that fits the Surface, and the **Industries** page names it. We ran all eight workflows live with the built-in samples on a Surface Laptop Ultra, two to 20 times with each model:
+The kit runs the workflows with the biggest model that fits the Surface, and the **Industries** page names it. We ran all eight workflows live with the built-in samples on a Surface Laptop Ultra, two to 23 times with each model:
 
 | Surface | Model that writes the drafts | Drafts with every key detail on the first run |
 | --- | --- | --- |
-| Surface Laptop Ultra 128 GB, or 64 GB with the NVIDIA app maximum | gpt-oss 20B, GPU | 158 of 160, and 88 of 88 since version 3.0.0-rc2 |
-| Surface Laptop Ultra 64 GB at the default, or 48 GB with the NVIDIA app maximum | Qwen2.5 14B, GPU | 48 of 48 |
-| Surface Laptop Ultra 24 GB, or 32 or 48 GB at the default; Intel Core Ultra with 16 GB or more; Snapdragon X or X2 with 24 GB or more; other Surfaces with 16 GB or more | Phi-4 mini, on the NPU (Intel), the GPU or the CPU | 80 of 80 on the GPU and 56 of 56 on the CPU; not yet tested on an NPU or a Snapdragon GPU |
+| Surface Laptop Ultra 128 GB, or 64 GB with the NVIDIA app maximum | gpt-oss 20B, GPU | 182 of 184, and 112 of 112 since version 3.0.0-rc2 |
+| Surface Laptop Ultra 64 GB at the default, or 48 GB with the NVIDIA app maximum | Qwen2.5 14B, GPU | 64 of 64 |
+| Surface Laptop Ultra 24 GB, or 32 or 48 GB at the default; Intel Core Ultra with 16 GB or more; Snapdragon X or X2 with 24 GB or more; other Surfaces with 16 GB or more | Phi-4 mini, on the NPU (Intel), the GPU or the CPU | 88 of 88 on the GPU and 56 of 56 on the CPU; not yet tested on an NPU or a Snapdragon GPU |
 | Snapdragon X or X2 with 16 GB, Surface Laptop Ultra 32 GB at the NVIDIA app maximum, and Surfaces with 8 GB | None: the workflows are greyed | Smaller models missed key details in our tests (Phi-3.5 mini in 4 of 16 drafts, Qwen2.5 0.5B in all 16), so the workflows need Phi-4 mini at the least |
 
-Even gpt-oss 20B slips now and then: twice in its 160 drafts, both before version 3.0.0-rc2, and once in its 32 photo and voice drafts (see [Photo and voice](#photo-and-voice)). Once the legal draft marked every change "Not covered", though the playbook covers five of the six; once the retail draft left out the restock of SKU 88213. Each time the kit named what the draft missed ("The draft missed: 88213. Run it again."), and the next run was right.
+Even gpt-oss 20B slips now and then: twice in its 184 drafts, both before version 3.0.0-rc2, and once in its 44 photo and voice drafts (see [Photo and voice](#photo-and-voice)). Once the legal draft marked every change "Not covered", though the playbook covers five of the six; once the retail draft left out the restock of SKU 88213. Each time the kit named what the draft missed ("The draft missed: 88213. Run it again."), and the next run was right.
 
 The kit's check confirms the key names, IDs and numbers are there; it can't judge the rest. Where the kit doesn't run gpt-oss 20B:
 

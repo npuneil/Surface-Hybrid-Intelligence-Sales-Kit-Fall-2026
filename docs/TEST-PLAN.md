@@ -116,19 +116,19 @@ On each Surface:
 ## 4. Read the results
 
 The test prints one line per check, and the results zip holds `summary.txt` with the same lines, the JSON reports, logs
-and screenshots. This is the Surface Laptop Ultra run (128 GB, 96 GB for the GPU) with version 3.0.0-rc4 and the models
-already downloaded; rc5's self-test has 949 checks:
+and screenshots. This is the Surface Laptop Ultra run (128 GB, 96 GB for the GPU) with version 3.0.0-rc5 and the models
+already downloaded:
 
 ```text
-PASS  Self-test                    939 of 939 checks
+PASS  Self-test                    949 of 949 checks
 PASS  This PC                      Surface Laptop Ultra -> Builder PC; demos: Recap, Router, Code
 PASS  Package                      NVIDIA-arm64; this PC takes NVIDIA-arm64
-PASS  Live demos                   19 passed, 0 failed, 1 skipped (greyed on this PC) in 267 s
-PASS  Model: draft                 phi-4-mini@gpu via CUDA, loaded in 7.6 s (as planned)
-PASS  Model: code                  qwen3.8-27b@gpu via CUDA, loaded in 119.1 s (as planned)
-PASS  Model: industry              gpt-oss-20b@gpu via CUDA, loaded in 19.9 s (as planned)
-PASS  Model: vision                qwen3-vl-8b-instruct@gpu via CUDA, loaded in 10 s (as planned)
-PASS  Model: speech                whisper-large-v3-turbo@gpu via CUDA, loaded in 5.6 s (as planned)
+PASS  Live demos                   19 passed, 0 failed, 1 skipped (greyed on this PC) in 256.9 s
+PASS  Model: draft                 phi-4-mini@gpu via CUDA, loaded in 6.7 s (as planned)
+PASS  Model: code                  qwen3.8-27b@gpu via CUDA, loaded in 114.4 s (as planned)
+PASS  Model: industry              gpt-oss-20b@gpu via CUDA, loaded in 18.5 s (as planned)
+PASS  Model: vision                qwen3-vl-8b-instruct@gpu via CUDA, loaded in 9.4 s (as planned)
+PASS  Model: speech                whisper-large-v3-turbo@gpu via CUDA, loaded in 5.3 s (as planned)
 PASS  Screens: this-pc             238 of 238 UI checks, 35 screenshots
 
 READY: all 10 checks passed.
@@ -178,10 +178,9 @@ The automated checks can't judge everything. On each Surface:
   **Dedicated GPU memory** and **Shared GPU memory** it shows, and whether any demo slows down or stops. This matters
   most at 24 GB, where the GPU gets 8 GB: on the 128 GB Ultra, which had memory to spare, the 24 GB plan used up to
   5.6 GB with version 3.0.0-rc5 (8.3 GB with rc4), of the 6.0 GB the kit lets models use. Check 48 GB next, at both
-  splits: Whisper large-v3 turbo runs on the GPU there. With rc4 the 48 GB plan used up to 20.3 GB of the 20.5 GB the
-  kit lets models use from the 22.5 GB split, and at the NVIDIA app maximum up to 30.6 GB, 0.6 GB more than the
-  30.0 GB it lets models use from the 32 GB split. rc5 loads Phi-4 mini and the Qwen2.5 models leaner, but the 48 GB
-  plans have run only their photo and voice cards with it (section 7).
+  splits: Whisper large-v3 turbo runs on the GPU there. With rc5 the 48 GB plan used up to 17.0 GB of the 20.5 GB the
+  kit lets models use from the 22.5 GB split (20.3 GB with rc4), and at the NVIDIA app maximum up to 26.4 GB of the
+  30.0 GB it lets models use from the 32 GB split (30.6 GB with rc4). Section 7 lists every plan.
 - **Offline:** turn on Airplane mode. Run one demo, one industry workflow and one photo or voice workflow: all should
   work with no network. Turn Airplane mode off afterwards.
 
@@ -258,27 +257,36 @@ Whisper small, the dictation is greyed (it needs turbo) and the energy voice not
 ## 7. What's verified so far
 
 On a Surface Laptop Ultra (NVIDIA RTX Spark N1X, 128 GB, 96 GB for the GPU) with the NVIDIA-arm64 package, on AC power,
-version 3.0.0-rc5, which loads the smaller Ultras' models leaner on the GPU. Another app held about 60 GB of this PC's
-memory, so only the runs that fit beside it were done again:
+version 3.0.0-rc5, which loads the smaller Ultras' models leaner on the GPU:
 
-- **The 24 and 32 GB plans**, in test mode (`--live-test --plan-as`) with the kit's own GPU memory sampled: each passed
-  every demo, workflow, photo and voice card its plan opens, with every model where the plan put it, and used less of
-  the GPU's memory than with rc4, inside what the kit lets models use.
+- **`Test-ThisPC.cmd`:** READY, 10 of 10 checks, in 576 s with the models already downloaded (the run in section 4).
+  All five models loaded on the GPU (CUDA) where the plan put them, each with the kit's shorter context window, and
+  the NPU demo was greyed, as planned. Afterwards every model's `genai_config.json` was back as it shipped.
+- **GPU memory:** with all five models loaded and every demo, workflow, photo and voice card run, the kit used at most
+  54.4 GB of the GPU's memory, 3.3 GB more than the 51.1 GB its plan counts: about 50 GB once the models had loaded,
+  and the rest while the demos ran. Of these five models rc5 changes only Phi-4 mini; rc4 used at most 53.8 GB.
+- **Every plan for the smaller Ultras**, in test mode (`--live-test --plan-as`) with the kit's own GPU memory sampled:
+  each passed every demo, workflow, photo and voice card its plan opens, with every model where the plan put it, and
+  stayed inside what the kit lets models use. Each run had all of this GPU's memory, so this checks the plans and the
+  models, not a smaller GPU.
 
   | Plan | Passed (greyed) | Kit's GPU count | Most GPU memory used (rc4) | What the kit lets models use |
   | --- | --- | --- | --- | --- |
   | 24 GB, 8 GB GPU | 17 (3), in each of three runs | 5.6 GB | 5.6, 5.4 and 5.3 GB (8.3 GB) | 6.0 GB |
   | 32 GB, 14.5 GB GPU | 15 (5) | 11.4 GB | 10.1 GB (11.5 GB) | 12.5 GB |
   | 32 GB, 16 GB GPU | 7 (13) | 13.7 GB | 11.5 GB (13.5 GB) | 14.0 GB |
+  | 48 GB, 22.5 GB GPU | 19 (1) | 18.4 GB | 17.0 GB (20.3 GB) | 20.5 GB |
+  | 48 GB, 32 GB GPU | 19 (1) | 29.8 GB | 26.4 GB (30.6 GB) | 30.0 GB |
+  | 64 GB, 30.5 GB GPU | 19 (1) | 28.4 GB | 24.6 GB (28.5 GB) | 28.5 GB |
+  | 64 GB, 48 GB GPU | 19 (1) | 43.1 GB | 40.6 GB (39.9 GB) | 46.0 GB |
 
-- **The 48 GB plans' photo and voice cards** (`--media-only`): all four passed at both splits. At the default, Phi-4
-  mini and Whisper large-v3 turbo used at most 8.1 GB of the GPU's memory in two runs, about 1 GB more than the 7.0 GB
-  the plan counts for the two; at the maximum, Qwen2.5 14B and turbo used at most 13.7 GB, about 0.9 GB more than their
-  12.8 GB (14.3 and 14.7 GB with rc4's settings). The full 48, 64 and 128 GB plans and `Test-ThisPC.cmd` each used 26.7
-  GB or more of this PC's memory with rc4, more than the other app left free, so they haven't run with rc5.
-- **Drafts:** industry, Phi-4 mini 24 of 24 on the GPU and 8 of 8 on the CPU; from a photo or voice note, Phi-4 mini
-  17 of 17 and Qwen2.5 14B 4 of 4, each with every key detail on the first run. Phi-4 mini now reads each prompt 256
-  tokens at a time, and gave first words on the GPU in 0.13 to 0.54 s (0.12 to 0.2 s with rc4).
+  Six plans used 1.4 to 4.2 GB less than with rc4; the 64 GB plan at the maximum, where rc5 changes only Phi-4 mini,
+  used 0.7 GB more, still under its count. The 48 GB plans' photo and voice cards also ran on their own
+  (`--media-only`), three runs in all, and passed all four each time.
+- **Drafts:** industry, Phi-4 mini 32 of 32 on the GPU and 8 of 8 on the CPU, Qwen2.5 14B 16 of 16 and gpt-oss 20B 24
+  of 24; from a photo or voice note, Phi-4 mini 21 of 21, Qwen2.5 14B 12 of 12 and gpt-oss 20B 12 of 12, each with
+  every key detail on the first run (gpt-oss 20B's include the 16 and 8 in `Test-ThisPC.cmd`). Phi-4 mini now reads
+  each prompt 256 tokens at a time, and gave first words on the GPU in 0.12 to 0.54 s (0.12 to 0.2 s with rc4).
 - **All four packages** built and start-checked here: each self-test passes 949 checks, each probe names its package,
   and each window passes 177 to 183 UI checks on a sample device of its family (the x64 packages under emulation).
 - **All 32 sample devices** pass the self-test's plan checks and, with `--simulate`, the window's UI checks (172 to 178
@@ -287,7 +295,7 @@ memory, so only the runs that fit beside it were done again:
 
 Version 3.0.0-rc4, on the same PC:
 
-- **`Test-ThisPC.cmd`:** READY, 10 of 10 checks, in 617 s with the models already downloaded (the run in section 4).
+- **`Test-ThisPC.cmd`:** READY, 10 of 10 checks, in 617 s with the models already downloaded.
   All five models loaded on the GPU (CUDA) where the plan put them, each with the kit's shorter context window, and the
   NPU demo was greyed, as planned. Afterwards every model's `genai_config.json` was back as it shipped.
 - **GPU memory:** with all five models loaded and every demo, workflow, photo and voice card run, the kit used at most
@@ -313,8 +321,8 @@ Version 3.0.0-rc4, on the same PC:
 
   Three plans used more than the kit lets models use: 24 GB, where Phi-4 mini reached 8.3 GB (8.5 GB with earlier
   builds), more than the 8 GB a 24 GB Ultra's GPU gets; 48 GB at the maximum, by 0.6 GB; and 64 GB at the default, by
-  0.03 GB. Section 5 says what to check on those Ultras. The README's Tested section lists each plan's models and
-  speeds.
+  0.03 GB. With rc5, all three stay inside what the kit lets models use (above). Section 5 says what to check on those
+  Ultras. The README's Tested section lists each plan's models and speeds.
 - **Photo and voice:** Qwen3-VL 8B on the GPU read each photo with every word matching the sample, and Qwen3-VL 4B on
   the CPU with 98 to 100% matching. Whisper large-v3 turbo matched 96% of the words and spelled both medicines right, on
   the GPU and on the CPU. Qwen3-VL 2B missed a key detail on each photo, and Whisper small heard "lisinopril" and
@@ -345,8 +353,8 @@ Not yet checked on real hardware, in priority order:
 2. **Intel Core Ultra 200V or Series 3 NPU** (section 8): Phi-4 mini on the NPU through OpenVINO, for the demos and the
    industry workflows.
 3. **Surface Laptop Ultra with 24, 32, 48 or 64 GB:** the NVIDIA app's splits, and whether the models fit the smaller
-   GPU memory (section 5), most of all at 24 GB, then 48 GB at both splits, whose full plans haven't run with rc5. The
-   models and where they run are checked above.
+   GPU memory (section 5), most of all at 24 GB, then 48 GB at both splits. The models, where they run and how much of
+   the GPU's memory each plan used on the 128 GB Ultra are checked above.
 4. **NVIDIA on x64** (Surface Laptop Studio 2): CUDA on an x64 PC with a discrete GPU.
 5. **Intel GPU and AMD** (Surface Laptop 6, Surface Pro 9, Surface Laptop 4).
 6. **8 GB Surfaces** (Surface Laptop 13-inch with Intel Core Ultra 5 325 and 8 GB, Surface Go 3): Qwen2.5 0.5B, the

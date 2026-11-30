@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Surface Hybrid Intelligence - Sales Kit Fall 2026 - Seller One-Pager</title>
+<!--
+  Source of docs\SELLER-ONE-PAGER.pdf and .png, the one-page overview for SSPs and PDMs. Build both with tools\Build-OnePager.ps1.
+  Every claim comes from docs\SELLER-GUIDE.md, README.md (The three tiers, Tested) or a source the app cites (Talk track > Sources,
+  S1 to S25). The page is one US Letter page and clips anything below it: the build fails if the fine print ends too low.
+-->
+<style>
+@page { size: 8.5in 11in; margin: 0 }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html, body { width: 8.5in; height: 11in; overflow: hidden }
+body { font-family: 'Segoe UI', 'Segoe UI Variable Text', sans-serif; color: #1B2533; font-size: 7.5pt; line-height: 1.27;
+       -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #fff }
+b { font-weight: 650 }
+.nw { white-space: nowrap }
+code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 0.88em; background: #EEF2F6; padding: 0 3px; border-radius: 3px }
+.wrap { padding: 0 0.42in }
+header { height: 0.42in; display: flex; align-items: center; justify-content: space-between; padding: 0 0.42in }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 12.5pt; color: #505050 }
+.logo { display: grid; grid-template-columns: 8px 8px; gap: 2px }
+.logo i { width: 8px; height: 8px; display: block }
+.brand .sep { width: 1px; height: 17px; background: #D0D0D0; margin: 0 3px }
+.brand .surface { color: #1B2533; font-weight: 600 }
+.pillnav { background: #0B2341; color: #fff; border-radius: 16px; padding: 4px 12px; font-weight: 600; font-size: 8.4pt; display: flex; gap: 6px; align-items: center }
+.pillnav .hi { color: #45D9B8 }
+.hero { background: radial-gradient(circle at 90% 18%, #0E7C66 0%, rgba(0,0,0,0) 42%), linear-gradient(120deg, #0B2341 0%, #0D2C4F 60%, #0F3556 100%);
+        color: #fff; padding: 0.11in 0.42in 0.12in }
+.toprow { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.eyebrow { letter-spacing: 2.2px; font-size: 7.2pt; font-weight: 600; color: #9FC7E6; text-transform: uppercase; white-space: nowrap }
+.eyebrow .hl { color: #F7C873 }
+.tag { background: #F7C873; color: #0B2341; font-weight: 700; letter-spacing: 1.8px; font-size: 7.2pt; padding: 2px 9px; border-radius: 5px; white-space: nowrap }
+h1 { font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif; font-weight: 800; font-size: 18.5pt; line-height: 1.06; margin: 4px 0 4px; letter-spacing: -0.3px }
+h1 span { color: #45D9B8; display: block }
+.lede { font-size: 8.3pt; line-height: 1.32; color: #E4ECF4 }
+.lede b { color: #fff }
+.ribbon { display: flex; align-items: center; gap: 10px; padding: 4px 0.42in 5px; background: #E3F4EF; border-top: 3px solid #0E7C66 }
+.ribbon .hi { font-weight: 800; letter-spacing: 1.8px; color: #0E7C66; font-size: 8pt; white-space: nowrap }
+.ribbon .txt { font-size: 7.9pt; line-height: 1.3 }
+.sec { display: flex; align-items: center; gap: 8px; margin: 0.10in 0 0.04in; letter-spacing: 2px; font-weight: 700; font-size: 7.3pt; color: #3B4A5C;
+       text-transform: uppercase; white-space: nowrap }
+.sec::after { content: ''; flex: 1; height: 1px; background: #DCE3EA }
+.sec .lc { text-transform: none; letter-spacing: 0.2px; font-weight: 600; color: #5B6878 }
+.cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.1in }
+.card { border: 1px solid #DCE3EA; border-top: 4px solid #0E7C66; border-radius: 9px; padding: 4px 8px 5px }
+.card .lab { font-size: 6.6pt; font-weight: 700; letter-spacing: 1.2px; white-space: nowrap }
+.card h3 { font-size: 9.4pt; font-weight: 700; margin: 0 0 1px; color: #0B2341 }
+.card .body { font-size: 7.4pt }
+.demo { border: 1px solid #DCE3EA; border-radius: 9px; overflow: hidden }
+.row { display: grid; grid-template-columns: 13px 0.98in 0.27in 1fr; column-gap: 7px; align-items: start; padding: 2px 8px; font-size: 7.3pt; line-height: 1.26 }
+.row:nth-child(odd) { background: #F1F8F6 }
+.num { width: 13px; height: 13px; border-radius: 50%; background: #0B2341; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 6.6pt; margin-top: -0.5px }
+.row:nth-child(odd) .num { background: #0E7C66 }
+.row .t { font-weight: 700; color: #0B2341; font-size: 7.9pt; white-space: nowrap; line-height: 1.17 }
+.row .tm { color: #0E7C66; font-weight: 700; white-space: nowrap }
+.row .do { color: #3B4A5C }
+.row .q { color: #0B2341; font-weight: 600 }
+.row .ar { color: #0E7C66; font-weight: 700; padding: 0 2px }
+.row.close { background: #FFF6E3; border-top: 1px solid #F2D9A2 }
+.row.close .num { background: #C98A1B }
+.inds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.05in }
+.ind { border: 1px solid #DCE3EA; border-left: 3px solid #0E7C66; border-radius: 7px; padding: 2px 7px 3px }
+.ind .n { font-weight: 700; color: #0B2341; font-size: 7.9pt; white-space: nowrap }
+.ind .w { color: #3B4A5C; font-size: 7.3pt; white-space: nowrap }
+.pv { display: inline-block; font-size: 5.9pt; letter-spacing: 1px; font-weight: 700; color: #0B2341; background: #F7C873; border-radius: 4px; padding: 0 4px;
+      vertical-align: 1px; margin-left: 4px }
+.note { margin-top: 3px; font-size: 7.2pt; color: #3B4A5C }
+.note b { color: #0B2341; letter-spacing: 0.5px }
+.mem { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.06in }
+.mt { border: 1px solid #DCE3EA; border-radius: 8px; padding: 3px 7px 4px }
+.mt .v { font-family: 'Segoe UI Variable Display', 'Segoe UI'; font-weight: 800; font-size: 13pt; color: #0E7C66; line-height: 1.05 }
+.mt .g { font-size: 6.6pt; font-weight: 700; color: #5B6878; letter-spacing: 0.3px; margin-bottom: 1px; white-space: nowrap }
+.mt .d { font-size: 7.2pt; line-height: 1.24 }
+.mt.top { background: #0B2341; border-color: #0B2341 }
+.mt.top .v { color: #45D9B8 } .mt.top .g { color: #9FC7E6 } .mt.top .d { color: #E4ECF4 } .mt.top .d b { color: #fff }
+.proof { margin-top: 3px; font-size: 7.1pt; line-height: 1.27; color: #3B4A5C; background: #F5F7FA; border-radius: 7px; padding: 3px 8px; border-left: 3px solid #0E7C66 }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.12in }
+.cols > div { display: flex; flex-direction: column }
+.cols .box { flex: 1 }
+.box { border: 1px solid #DCE3EA; border-radius: 10px; padding: 4px 9px 5px }
+ol.steps { padding-left: 13px; font-size: 7.4pt; line-height: 1.27 }
+ol.steps li { margin: 1px 0 }
+.dd { font-size: 7.4pt; line-height: 1.27 }
+.dd .h { font-weight: 800; letter-spacing: 1.2px; font-size: 6.8pt }
+.dd .h.y { color: #0E7C66 } .dd .h.n { color: #B3261E; margin-top: 3px }
+.dd ul { padding-left: 11px } .dd li { margin: 1px 0 }
+.status { margin-top: 0.08in; background: #FFF6E3; border: 1px solid #F2D9A2; border-radius: 9px; padding: 4px 9px; font-size: 7.2pt; line-height: 1.32 }
+.status .st { display: inline-block; background: #F7C873; color: #0B2341; font-weight: 800; letter-spacing: 1.3px; font-size: 6.5pt; padding: 0 6px; border-radius: 4px;
+              margin-right: 6px; white-space: nowrap; line-height: 1.5 }
+.cta { display: flex; align-items: center; justify-content: space-between; gap: 14px; background: #0B2341; color: #E4ECF4; border-radius: 11px;
+       padding: 4px 6px 4px 14px; margin-top: 0.07in; font-size: 8pt; line-height: 1.3 }
+.cta b { color: #fff } .cta code { background: rgba(255,255,255,.12); color: #fff }
+.btn { background: #0E7C66; border-radius: 9px; padding: 3px 13px; text-align: center; color: #fff; flex: none }
+.btn .a { font-weight: 700; font-size: 9.6pt; line-height: 1.2 } .btn .u { font-size: 7pt; color: #E4ECF4; line-height: 1.2 }
+.fine { font-size: 6pt; color: #6B7684; margin-top: 0.06in; line-height: 1.34 }
+.fine b { color: #3B4A5C }
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="logo"><i style="background:#F25022"></i><i style="background:#7FBA00"></i>
+<i style="background:#00A4EF"></i><i style="background:#FFB900"></i></div><span>Microsoft</span><span class="sep"></span>
+<span class="surface">Surface</span></div><div class="pillnav">Sales Kit Fall 2026 <span>&middot;</span> <span class="hi">Hybrid Intelligence</span></div></header>
+
+<section class="hero"><div class="toprow"><div class="eyebrow">Surface Hybrid Intelligence &middot; <span class="hl">Sales Kit Fall 2026</span> &middot; for SSPs and PDMs</div>
+<div class="tag">SELLER ONE-PAGER</div></div>
+<h1>Sell Hybrid Intelligence live,<span>on the Surface in front of the customer.</span></h1>
+<div class="lede"><b>One Windows app, packaged for each Surface chip family.</b> It reads the Surface and runs every demo and industry workflow on local
+models that fit its memory, with no cloud AI service. Every number is <b>measured on the PC</b>, worked out from the kit's model catalog, or cited in the app.</div></section>
+
+<div class="ribbon"><span class="hi">HYBRID INTELLIGENCE</span><span class="txt">means running each AI job in the right place. <b>Private and everyday
+work runs on the Surface; big or up-to-the-minute work goes to the cloud.</b> Microsoft gives customers both, on one stack their IT already runs.</span></div>
+
+<div class="wrap">
+<div class="sec">Three tiers <span class="lc">&middot; the kit opens the demos each Surface runs and greys the rest. Pitch the pair: the Ultra builds; Copilot+ PCs run.</span></div>
+<div class="cards">
+<div class="card" style="border-top-color:#0E7C66"><div class="lab" style="color:#0E7C66">EVERY SURFACE &middot; 8 GB OR MORE</div>
+<h3>Hybrid AI on every Surface</h3>
+<div class="body">Microsoft 365 Copilot in the cloud, plus a small private model on the device for everyday drafting. A greyed demo says why
+and names the Surface that runs it.</div></div>
+<div class="card" style="border-top-color:#0F6CBD"><div class="lab" style="color:#0F6CBD">COPILOT+ PC &middot; 16 GB OR MORE</div>
+<h3>Private AI on the NPU</h3>
+<div class="body">Snapdragon X or X2, or Intel Core Ultra 200V and later: an NPU with 40+ TOPS (S5, S6). <b>Lead with the NPU:</b> up to
+80 TOPS on Snapdragon X2, 47 or 50 on Intel Core Ultra Series 3 (S20 to S23).</div></div>
+<div class="card" style="border-top-color:#0B2341"><div class="lab" style="color:#C98A1B">BUILDER PC &middot; SURFACE LAPTOP ULTRA</div>
+<h3>Build on NVIDIA RTX Spark</h3>
+<div class="body"><b>Lead with Builder PC:</b> it builds, tests and runs bigger local models and code generation on its RTX GPU with CUDA,
+with up to 128 GB of unified memory (S1, S3, S4).</div></div>
+</div>
+
+<div class="sec">The five-minute demo <span class="lc">&middot; do, then say &middot; also on the app's Talk track page</span></div>
+<div class="demo">
+<div class="row"><span class="num">1</span><span class="t">Your Surface</span><span class="tm">30 s</span><span><span class="do">Open the kit.</span><span class="ar">&rarr;</span><span class="q">&ldquo;The kit just read this PC: its CPU, GPU, NPU and memory, and which AI tiers it can show.&rdquo;</span></span></div>
+<div class="row"><span class="num">2</span><span class="t">Meeting recap</span><span class="tm">45 s</span><span><span class="do">Live demos &gt; Private meeting recap &gt; Run on this Surface.</span><span class="ar">&rarr;</span><span class="q">&ldquo;That ran here. Nothing went to the cloud.&rdquo;</span></span></div>
+<div class="row"><span class="num">3</span><span class="t">Local or cloud?</span><span class="tm">45 s</span><span><span class="do">Select Everyday, Needs the web, then Private + big.</span><span class="ar">&rarr;</span><span class="q">&ldquo;Sensitive data stays local; the cloud gets only what it needs.&rdquo;</span></span></div>
+<div class="row"><span class="num">4</span><span class="t">Industry workflow</span><span class="tm">60 s</span><span><span class="do">Industries &gt; their industry, or its photo or voice note.</span><span class="ar">&rarr;</span><span class="q">&ldquo;A draft for their people to review, and none of it left the PC.&rdquo;</span></span></div>
+<div class="row"><span class="num">5</span><span class="t">Your tier demo</span><span class="tm">60 s</span><span><span class="do">Copilot+ PC: Runs on the NPU, with Task Manager on Performance &gt; NPU.</span><span class="ar">&rarr;</span><span class="q">&ldquo;That is AI running on the device's own AI chip.&rdquo;</span>
+<span class="do">Surface Laptop Ultra: Local code generation (32 GB or more), then Memory tiers. Lead with Builder PC.</span></span></div>
+<div class="row close"><span class="num">6</span><span class="t">Close</span><span class="tm">30 s</span><span><span class="q">&ldquo;Every Surface does hybrid AI. Copilot+ PCs run AI on the NPU. Surface Laptop Ultra builds the models: pick its memory for the biggest model the team needs. One Microsoft stack manages it all.&rdquo;</span></span></div>
+</div>
+
+<div class="sec">Pick the industry <span class="lc">&middot; drafted live from fictional samples &middot; photos and voice notes never leave the PC &middot; every draft is for a professional to review</span></div>
+<div class="inds">
+<div class="ind"><div class="n">Financial services</div><div class="w">Client review brief</div></div>
+<div class="ind"><div class="n">Healthcare<span class="pv">VOICE</span></div><div class="w">After-visit summary</div></div>
+<div class="ind"><div class="n">Retail<span class="pv">PHOTO</span></div><div class="w">Store walk action list</div></div>
+<div class="ind"><div class="n">Manufacturing<span class="pv">PHOTO</span></div><div class="w">Quality incident report</div></div>
+<div class="ind"><div class="n">Energy and utilities<span class="pv">VOICE</span></div><div class="w">Substation inspection report</div></div>
+<div class="ind"><div class="n">Public sector</div><div class="w">Caseworker visit note</div></div>
+<div class="ind"><div class="n">Legal</div><div class="w">Contract redline review</div></div>
+<div class="ind"><div class="n">Education</div><div class="w">Rubric feedback draft</div></div>
+</div>
+<div class="note"><b>PHOTO</b> or <b>VOICE</b>: starts from a photo of handwritten notes or a voice note. With a built-in sample, the kit checks that
+the draft kept its key names, IDs and numbers.</div>
+
+<div class="sec">Surface Laptop Ultra at every memory size <span class="lc">&middot; GPU memory: NVIDIA app default (maximum) &middot; models as the kit plans them</span></div>
+<div class="mem">
+<div class="mt"><div class="v">24 GB</div><div class="g">8 GB (8 GB)</div>
+<div class="d"><span class="nw">Phi-4 mini</span> runs the drafts and workflows on the GPU; code generation is greyed.</div></div>
+<div class="mt"><div class="v">32 GB</div><div class="g">14.5 GB (16 GB)</div>
+<div class="d"><b>Code generation</b> with <span class="nw">Qwen2.5-Coder 14B</span> on the GPU. Keep the default split.</div></div>
+<div class="mt"><div class="v">48 GB</div><div class="g">22.5 GB (32 GB)</div>
+<div class="d"><b>Photo reading and voice notes</b> join the code, drafting and workflow models.</div></div>
+<div class="mt"><div class="v">64 GB</div><div class="g">30.5 GB (48 GB)</div>
+<div class="d"><b class="nw">Qwen3.8 27B</b> writes code and <b class="nw">gpt-oss 20B</b> runs workflows at the maximum.</div></div>
+<div class="mt top"><div class="v">128 GB</div><div class="g">62.5 GB (96 GB)</div>
+<div class="d"><b>All five demo models on the GPU.</b> At the maximum, three more 14B models fit.</div></div>
+</div>
+<div class="proof"><b>Measured</b> on a 128 GB Ultra at 96 GB: with all five models loaded and every demo and workflow run, the kit used at most 55.8 GB of
+the 94 GB it plans into. The 24 to 64 GB splits come from a third-party test (S17). Change the split in the NVIDIA app: System &gt; Advanced &gt;
+Dedicated GPU Memory (GB), then restart (S19).</div>
+
+<div class="cols">
+<div><div class="sec">Get ready the day before</div>
+<div class="box">
+<ol class="steps">
+<li>Get your Surface's zip: <b class="nw">NVIDIA-arm64</b> (Laptop Ultra), <b class="nw">Snapdragon-arm64</b>, <b class="nw">Intel-x64</b> (Intel, AMD) or
+<b class="nw">NVIDIA-x64</b> (Laptop Studio, Book). Unblock it (Properties) and extract to <code>C:\Demos</code>, not OneDrive.</li>
+<li>Run <code>Install-Shortcut.cmd</code> to add the kit to Start.</li>
+<li>On Wi-Fi, select <b>Get ready</b> on <b>Your Surface</b> to download the models once (about 40 GB on a 128 GB Ultra). At
+<b>Local AI ready</b>, it works offline.</li>
+<li>Run <code>Test-ThisPC.cmd</code>; leave the PC alone until <b>READY</b>.</li>
+<li>Run the customer's workflow once and read the draft. On the day, plug in, close other AI apps and open the kit a few minutes early.</li>
+</ol>
+</div></div>
+
+<div><div class="sec">Do and don't <span class="lc">&middot; fixes are in SELLER-GUIDE.md</span></div>
+<div class="box dd">
+<div class="h y">DO</div>
+<ul><li>Run it live on the customer's own Surface model when you can.</li>
+<li>Point at the device line under each answer: it's measured on the PC.</li>
+<li>Keep Copilot in the story. Confirm Copilot+ and memory on the SKU.</li></ul>
+<div class="h n">DON'T</div>
+<ul><li>Claim one Surface or chip is faster, or promise battery or cost savings.</li>
+<li>Say local AI replaces the cloud, or present a draft as a decision.</li>
+<li>Lead with Copilot+ for Surface Laptop Ultra or Snapdragon X2 Plus.</li></ul>
+</div></div>
+</div>
+
+<div class="status"><span class="st">STATUS &middot; 3.0.0-RC5</span><b>Verified live on Surface Laptop Ultra, 128 GB:</b> <code>Test-ThisPC.cmd</code> READY,
+10 of 10. All four packages pass 949 self-tests; 32 simulated Surfaces (Go 3 to Ultra) pass planning checks. <b>Not yet run on
+Snapdragon, Intel, AMD or x64 NVIDIA Surfaces, 24 to 64 GB Ultras, or any NPU.</b> Test yours first.</div>
+
+<div class="cta"><div><b>Show it live, on the customer's kind of Surface.</b> Every zip holds <code>SELLER-GUIDE.md</code>: the five-minute demo,
+what to say for each Surface and industry, what to avoid, and what to do if something goes wrong.</div>
+<div class="btn"><div class="a">Get the kit</div><div class="u">the zip for your Surface</div></div></div>
+
+<div class="fine">Sources (in the app: Talk track): S1 Surface Laptop Ultra tech specs; S3 NVIDIA RTX Spark (CUDA); S4 &ldquo;Building Windows for
+hybrid intelligence&rdquo;, Windows Experience Blog, Oct 7, 2026 (Builder PCs); S5 Copilot+ PCs and Windows 11 PCs from Surface (some are Copilot+
+PCs only with 16 GB or more); S6 Copilot+ PCs developer guide (40+ TOPS); S17 ComputerBase, NVIDIA RTX Spark N1X test, Oct 15, 2026 (memory
+splits); S19 Microsoft Community Hub, Oct 26, 2026 (changing the split); S20 to S23 Surface Laptop tech specs (NPU ratings). Measured: the kit's
+README, Tested (3.0.0-rc5). Samples are fictional. Confirm Copilot+ status, NPU ratings and memory options on the exact SKU. &copy; 2026 Microsoft.
+NVIDIA, RTX, CUDA, Snapdragon, Intel, AMD and other product names may be trademarks of their respective owners.</div>
+</div>
+<script>
+  // Lets tools\Build-OnePager.ps1 check that the last line is on the page.
+  var last = document.querySelector('.fine').getBoundingClientRect();
+  document.documentElement.setAttribute('data-last-line-bottom-in', (last.bottom / 96).toFixed(2));
+</script>
+</body>
+</html>

@@ -230,9 +230,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Kit.ps1 -Package
 
 # Check this PC: self-test, probe, live demos, and UI screenshots for this PC and every sample device
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Kit.ps1 -Live -Screenshots -RunDemos
+
+# Build the seller one-pager, docs\SELLER-ONE-PAGER.pdf and .png, with Microsoft Edge
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-OnePager.ps1
 ```
 
 `Build-Kit.ps1` publishes each package self-contained, so a Surface needs no .NET or Windows App SDK install. It builds the NVIDIA-arm64 package with Foundry Local 2.3.1 and the others with 2.1.0, and checks the version of the Foundry Local library in each package folder. Each package folder also gets `Test-ThisPC.cmd`, `Install-Shortcut` and `Test-Kit` (each with a `.cmd`), this README, `docs\TEST-PLAN.md`, `docs\SELLER-GUIDE.md` and `README-FIRST.txt`. The start check runs the self-test, checks that the probe names the package, and opens the window on a sample device of the package's family to check every page. x64 packages run under emulation on Arm64 Windows. Arm64 packages can't run on x64 Windows, so their start check is skipped there.
+
+`Build-OnePager.ps1` prints `docs\SELLER-ONE-PAGER.html`, the one-page overview for SSPs and PDMs, to a US Letter PDF and a PNG preview with Microsoft Edge, and fails if the page runs past one Letter page. The packages don't include the one-pager yet.
 
 | `Test-Kit.ps1` option | What it does |
 | --- | --- |

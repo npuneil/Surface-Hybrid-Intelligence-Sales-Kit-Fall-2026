@@ -148,6 +148,40 @@ The Arm64 CUDA runtime that Foundry Local downloads leaves out some cuDNN librar
 
 You need the .NET 10 SDK. Restore uses NuGet.
 
+For a **24 GB Surface Laptop Ultra**, `tools\Build-Ultra24Setup.ps1` builds a single
+`dist\Ultra24Setup\SurfaceSalesKitFall2026-Ultra24-Toolkit-Setup.exe`. It embeds the self-contained NVIDIA
+ARM64 app, checks the destination device, installs Start and desktop shortcuts, then uses the
+kit's live check to download missing Phi-4 mini models, execution providers, cuDNN and NVRTC.
+Drafting and industries share the GPU model; code generation and the NPU demo stay greyed.
+Run setup online, plugged in, with other AI apps closed. No administrator rights, Python,
+.NET SDK or full CUDA developer toolkit are needed on the destination. Windows 11 and a working
+NVIDIA GPU driver must already be installed. The app and setup are unsigned.
+
+**Optional CUDA compiler:** when setup offers it, type `Y` and press Enter. Your browser downloads
+NVIDIA's original **CUDA Toolkit 13.5.0, Windows 11 ARM64, exe (local)** (about 2.6 GB) directly
+from NVIDIA. Open that download, follow NVIDIA's wizard with the CUDA compiler (`nvcc`) selected,
+then return to this setup and press Enter. NVIDIA's wizard may require administrator approval.
+Neither the full NVIDIA installer nor `nvcc.exe` is republished in this kit: they are not listed
+in the [Windows redistributables in NVIDIA's license](https://docs.nvidia.com/cuda/eula/index.html#attachment-a).
+The equivalent [NVIDIA platform selector](https://developer.nvidia.com/cuda-downloads?target_os=Windows&target_arch=arm64&target_version=11&target_type=exe_local)
+is also available. Setup checks the installed ARM64 executable with `nvcc --version` and records
+`compiler.json`. `--check-compiler` only checks (exit 2 if not found); `--compiler-only` offers the
+wizard on a supported Ultra without installing the app or running live inference.
+
+Compiler verification is independent of demo readiness. The compiler does not supply Foundry Local's
+CUDA execution provider, resolve an HTTP 403, install a GPU driver, or verify a Visual Studio C++
+host toolchain. Compiling CUDA C++ projects also needs a supported host compiler. For normal Sales
+Kit inference the compiler is optional.
+
+Setup reports are under `%LOCALAPPDATA%\SurfaceSalesKitFall2026\setup`. If a download or live
+check fails, setup reports **NOT READY**; rerun it to reuse files already downloaded. Success
+requires both model roles to run on the GPU and all open demo/workflow checks to pass.
+After setup, those demos work offline; this is not a claim that the runtime makes no telemetry
+attempts. `--verify-payload` verifies every embedded file without installing, `--extract-only DIRECTORY`
+extracts to a new directory without downloading or installing, and `--check-target` checks the real
+device without downloading models or creating shortcuts. Only a real 24 GB Ultra can validate
+its CUDA execution; simulated device checks do not do that.
+
 ```powershell
 # Build and run (Arm64)
 dotnet build src\SalesKit -c Release -r win-arm64 -p:Platform=ARM64

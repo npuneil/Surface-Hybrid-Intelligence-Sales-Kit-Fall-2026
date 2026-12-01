@@ -153,19 +153,23 @@ For a **24 GB Surface Laptop Ultra**, `tools\Build-Ultra24Setup.ps1` builds a si
 ARM64 app, checks the destination device, installs Start and desktop shortcuts, then uses the
 kit's live check to download missing Phi-4 mini models, execution providers, cuDNN and NVRTC.
 Drafting and industries share the GPU model; code generation and the NPU demo stay greyed.
-Run setup online, plugged in, with other AI apps closed. No administrator rights, Python,
-.NET SDK or full CUDA developer toolkit are needed on the destination. Windows 11 and a working
+Run setup online, plugged in, with other AI apps closed. The Sales Kit itself needs no administrator
+rights, Python, .NET SDK or full CUDA developer toolkit. Windows 11 and a working
 NVIDIA GPU driver must already be installed. The app and setup are unsigned.
 
-**Optional CUDA compiler:** when setup offers it, type `Y` and press Enter. Your browser downloads
+**Optional CUDA compiler:** when setup offers it, type `Y` and press Enter. Setup downloads
 NVIDIA's original **CUDA Toolkit 13.5.0, Windows 11 ARM64, exe (local)** (about 2.6 GB) directly
-from NVIDIA. Open that download, follow NVIDIA's wizard with the CUDA compiler (`nvcc`) selected,
-then return to this setup and press Enter. NVIDIA's wizard may require administrator approval.
+from NVIDIA, checks its pinned SHA-256, and opens NVIDIA's installation wizard. Leave the Sales
+Kit window open, include **CUDA compiler (`nvcc`)** in the wizard, and finish. The wizard may
+require administrator approval. Setup detects an existing working ARM64 compiler and skips the
+download. If you already downloaded `cuda_13.5.0_windows_arm64.exe` from NVIDIA, put it next
+to the Sales Kit setup to reuse it; setup verifies it the same way. Otherwise it keeps the
+original installer in `%LOCALAPPDATA%\SurfaceSalesKitFall2026\downloads` for repeat runs.
 Neither the full NVIDIA installer nor `nvcc.exe` is republished in this kit: they are not listed
 in the [Windows redistributables in NVIDIA's license](https://docs.nvidia.com/cuda/eula/index.html#attachment-a).
 The equivalent [NVIDIA platform selector](https://developer.nvidia.com/cuda-downloads?target_os=Windows&target_arch=arm64&target_version=11&target_type=exe_local)
 is also available. Setup checks the installed ARM64 executable with `nvcc --version` and records
-`compiler.json`. `--check-compiler` only checks (exit 2 if not found); `--compiler-only` offers the
+`compiler.json`. `--check-compiler` only checks (exit 2 if not verified); `--compiler-only` offers the
 wizard on a supported Ultra without installing the app or running live inference.
 
 Compiler verification is independent of demo readiness. The compiler does not supply Foundry Local's

@@ -62,15 +62,17 @@ internal static class Program
                 Extract(staging, manifest);
                 string probePath = Path.Combine(_session, "device.json");
                 await RunAsync(Path.Combine(staging, AppExe), ["--probe", "--report", probePath], TimeSpan.FromMinutes(2));
-                ValidateTarget(ReadReport(probePath));
-                Console.WriteLine("Confirmed: 24 GB Surface Laptop Ultra; Phi-4 mini on the GPU for drafting and industries.");
-                Console.WriteLine("Code generation and the NPU demo stay disabled on this configuration.");
-                if (args is ["--check-target"]) return 0;
+                var device = ReadReport(probePath);
                 if (args is ["--compiler-only"])
                 {
+                    ValidateDevice(device);
                     var compilerOnly = await CompilerStepAsync(interactive);
                     return compilerOnly.Status == "verified" ? 0 : 2;
                 }
+                ValidateTarget(device);
+                Console.WriteLine("Confirmed: 24 GB Surface Laptop Ultra; Phi-4 mini on the GPU for drafting and industries.");
+                Console.WriteLine("Code generation and the NPU demo stay disabled on this configuration.");
+                if (args is ["--check-target"]) return 0;
                 appDirectory = Path.Combine(installRoot, manifest.Version + "-" + manifest.PayloadSha256[..12].ToLowerInvariant());
                 if (Directory.Exists(appDirectory)) VerifyFiles(appDirectory, manifest);
                 else Directory.Move(staging, appDirectory);
@@ -126,7 +128,7 @@ internal static class Program
     {
         var result = await CudaToolkit.OfferAsync(interactive);
         File.WriteAllText(Path.Combine(_session, "compiler.json"), JsonSerializer.Serialize(result));
-        if (result.Status != "verified") Console.WriteLine("COMPILER NOT VERIFIED: optional step skipped; no compiler success is claimed.");
+        if (result.Status != "verified") Console.WriteLine($"COMPILER NOT VERIFIED ({result.Status}). The Sales Kit's inference demos do not require nvcc.");
         return result;
     }
 
@@ -196,7 +198,7 @@ internal static class Program
         JsonNode.Parse(File.ReadAllText(path)) as JsonObject
         ?? throw new InvalidDataException("Invalid report: " + path);
 
-    internal static void ValidateTarget(JsonObject report)
+    internal static void ValidateDevice(JsonObject report)
     {
         var a = report["assessment"] ?? throw new InvalidDataException("The hardware probe returned no assessment.");
         var hw = a["hardware"] ?? throw new InvalidDataException("The hardware probe returned no hardware.");
@@ -208,7 +210,12 @@ internal static class Program
             throw new InvalidOperationException($"This setup is for a 24 GB Surface Laptop Ultra, not {model} ({memory:0.#} GB). No models were downloaded.");
         if (report["packageInfo"]?["recommended"]?.GetValue<string>() != "NVIDIA-arm64")
             throw new InvalidDataException("The detected device does not take the NVIDIA ARM64 package.");
-        var expected = a["expected"];
+    }
+
+    internal static void ValidateTarget(JsonObject report)
+    {
+        ValidateDevice(report);
+        var expected = report["assessment"]?["expected"];
         foreach (string role in new[] { "draft", "industry" })
             if (expected?[role]?["alias"]?.GetValue<string>() != "phi-4-mini"
                 || expected[role]?["lane"]?.GetValue<string>() != "gpu")
